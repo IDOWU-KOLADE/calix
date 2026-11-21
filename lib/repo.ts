@@ -1,0 +1,30 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { WeeklyRoutine, Theme } from './routine';
+
+export async function fetchRoutine(db: SupabaseClient): Promise<WeeklyRoutine | null> {
+  const { data, error } = await db.from('weekly_plan').select('weekday, workouts(name)').order('weekday');
+  if (error) throw error;
+  if (!data || data.length === 0) return null;                       // no routine yet
+  const days: WeeklyRoutine = Array.from({ length: 7 }, () => ({ kind: 'rest' as const }));
+  for (const row of data as any[]) {
+    const w = Array.isArray(row.workouts) ? row.workouts[0] : row.workouts;
+    if (w?.name) days[row.weekday] = { kind: 'workout', name: w.name };
+  }
+  return days;
+}
+export async function pushRoutine(db: SupabaseClient, r: WeeklyRoutine): Promise<void> {
+  const { error } = await db.rpc('save_weekly_routine', { p_days: r.map(d => (d.kind === 'workout' ? d.name : null)) });
+  if (error) throw error;
+}
+export async function fetchProfile(db: SupabaseClient, uid: string): Promise<{ theme: Theme } | null> {
+  const got = await db.from('profiles').select('theme').eq('id', uid).maybeSingle();
+  if (got.error) throw got.error;
+  if (got.data) return got.data as { theme: Theme };
+  const ins = await db.from('profiles').upsert({ id: uid }, { onConflict: 'id', ignoreDuplicates: true });   // self-heal if the signup trigger was missed
+  if (ins.error) throw ins.error;
+  return { theme: 'dark' };
+}
+export async function saveTheme(db: SupabaseClient, uid: string, theme: Theme) {
+  const { error } = await db.from('profiles').update({ theme }).eq('id', uid);
+  if (error) throw error;
+}
