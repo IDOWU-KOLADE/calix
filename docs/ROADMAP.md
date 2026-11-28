@@ -5,6 +5,11 @@
 4. **Workout engine (physique)**: prepare, train, complete; rest and hold timers; pause; resume after interruption; partial and cancelled sessions;
    previous performance; personal records; offline finish with later sync (idempotent); dated sessions created lazily from the weekly template.
 
+## Improvements after Phase 4
+- **Profile picture**: upload, crop (drag and zoom), change, remove. Private Supabase Storage bucket `avatars` (migration `005_avatars.sql`), one 512x512 JPEG per user at `<user id>/<time>.jpg`, `profiles.avatar_path` points at the current file, a copy is cached on the device. Shown top-right on Home and on Profile; default silhouette when none.
+- **Louder alerts** (`lib/alerts.ts`): rest = 3 bursts of a two-beep square-wave chirp (1.8 s); hold target = 10 pulses over 5 s, played once. Both run through a limiter at full scale. Measured +21 dB (rest) and +25 dB (hold) against the earlier sine beeps. A web page cannot change the device volume.
+- **Account deletion (Phase 8) must also delete the user's `avatars/<user id>/` files** (Storage objects are not removed by the database cascade).
+
 ## Rules for dated sessions (approved)
 - The weekly routine is a permanent recurring template. It is never recreated.
 - Dated sessions are created lazily, only up to today. Future days stay "virtual", so routine edits change all future days but never an existing record.

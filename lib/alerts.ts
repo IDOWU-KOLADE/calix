@@ -8,16 +8,49 @@ let ctx: AudioContext | null = null;
 export function unlockAudio() {          // call from a tap: browsers only allow sound after a user gesture
   try { const AC = window.AudioContext || (window as any).webkitAudioContext; if (!AC) return; ctx = ctx ?? new AC(); if (ctx.state === 'suspended') void ctx.resume(); } catch {}
 }
-function beep(at: number, dur: number, freq: number) {
-  if (!ctx) return; const o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = 'sine'; o.frequency.value = freq; g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.35, at + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-  o.connect(g); g.connect(ctx.destination); o.start(at); o.stop(at + dur + 0.02);
+
+// ---- Alert sounds -------------------------------------------------------------------------------------------------------------------------
+// Why these sounds are loud: (1) square waves carry far more energy than sine waves at the same peak level, (2) the tones sit around 2 to 3 kHz,
+// where human hearing is most sensitive and phone speakers are strongest (low tones are weak on phones), (3) full-scale level through a limiter
+// (so layers add power instead of distorting), and (4) a pattern of sharp, separated beeps that the ear picks out of background noise.
+// A web page can never change the device volume: the result is as loud as the phone's media volume allows.
+export type AlertKind = 'rest' | 'hold';
+function tone(c: BaseAudioContext, out: AudioNode, at: number, dur: number, freq: number, type: OscillatorType, peak: number) {
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(peak, at + 0.004);      // 4 ms attack: punchy but no click
+  g.gain.setValueAtTime(peak, at + Math.max(0.005, dur - 0.012)); g.gain.linearRampToValueAtTime(0.0001, at + dur);
+  o.connect(g); g.connect(out); o.start(at); o.stop(at + dur + 0.02);
 }
-// rest finished: three short beeps. hold target reached: a pulse every 0.6 s for about 5 s (played once by the caller).
-export function alertUser(kind: 'rest' | 'hold') {
-  const p = readAlertPrefs();
-  if (p.vibrate && 'vibrate' in navigator) { try { navigator.vibrate(kind === 'rest' ? [200, 100, 200, 100, 200] : Array.from({ length: 8 }, () => [300, 300]).flat()); } catch {} }
-  if (p.sound && ctx) { try { const t = ctx.currentTime + 0.05; if (kind === 'rest') [0, 0.25, 0.5].forEach(d => beep(t + d, 0.15, 880)); else for (let i = 0; i < 8; i++) beep(t + i * 0.6, 0.3, 988); } catch {} }
+// Schedules one alert on any audio context (also used by tests with an offline context). Returns when it ends (seconds from t0).
+export function renderAlert(c: BaseAudioContext, kind: AlertKind, t0: number): number {
+  const limiter = c.createDynamicsCompressor();           // acts as a limiter: lets us run hot without harsh clipping
+  limiter.threshold.value = -0.5; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.001; limiter.release.value = 0.04;
+  limiter.connect(c.destination);
+  if (kind === 'rest') {
+    // rest finished: three bursts of a rising two-beep chirp (about 1.8 s)
+    [0, 0.7, 1.4].forEach(d => { tone(c, limiter, t0 + d, 0.2, 1760, 'square', 0.95); tone(c, limiter, t0 + d + 0.24, 0.2, 2349, 'square', 0.95); });
+    return 1.4 + 0.24 + 0.2;
+  }
+  // hold target reached: ten pulses, 0.5 s apart (5 s in total), nearly back to back so it is louder overall than the rest alert.
+  // Alternating high tones (the change in pitch is what makes it stand out). A single full-scale square wave: layering more waves was measured
+  // and made it QUIETER on average, because the limiter then turns the whole signal down.
+  for (let i = 0; i < 10; i++) tone(c, limiter, t0 + i * 0.5, 0.47, i % 2 ? 2794 : 2093, 'square', 1);
+  return 4.5 + 0.47;
+}
+const SOUND_SECONDS: Record<AlertKind, number> = { rest: 1.9, hold: 5 };
+// rest finished: strong double-beeps. hold target reached: a pulse every 0.5 s for 5 s (played once by the caller).
+export function alertUser(kind: AlertKind) {
+  const p = readAlertPrefs(), nav: any = navigator;
+  if (p.vibrate && 'vibrate' in navigator) { try { navigator.vibrate(kind === 'rest' ? [250, 100, 250, 100, 250] : Array.from({ length: 10 }, () => [400, 100]).flat()); } catch {} }
+  if (p.sound && ctx) {
+    try {
+      if (ctx.state === 'suspended') void ctx.resume();
+      try { if (nav.audioSession) nav.audioSession.type = 'transient'; } catch {}       // Safari: short alert, lets other audio (music) duck instead of stopping
+      renderAlert(ctx, kind, ctx.currentTime + 0.05);
+      setTimeout(() => { try { if (nav.audioSession) nav.audioSession.type = 'auto'; } catch {} }, (SOUND_SECONDS[kind] + 0.4) * 1000);
+    } catch {}
+  }
 }
 
 export async function keepAwake(): Promise<() => void> {

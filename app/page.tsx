@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Ban, Check, Dumbbell, Layers, Minus, Play, X } from 'lucide-react';
 import { findByName, totalSets, unitOf } from '@/lib/workouts';
 import Shell, { Brand } from '@/components/Shell';
+import Avatar from '@/components/Avatar';
 import { todayIndex, DAY_NAMES } from '@/lib/routine';
 import { useApp } from '@/components/AppProvider';
 import { supabase } from '@/lib/supabase';
@@ -12,7 +13,7 @@ import { Active, addDays, clearActive, clearActiveCloud, fetchActive, isoDate, r
 
 export default function HomePage() {
   const router = useRouter();
-  const { uid, routine, workouts, week, snapshot } = useApp();
+  const { uid, routine, workouts, week, snapshot, avatarUrl, avatarLoading } = useApp();
   const [resume, setResume] = useState<Active | null>(null); const [confirmDiscard, setConfirmDiscard] = useState(false);
   useEffect(() => { if (!routine) router.replace('/onboarding'); }, [routine, router]);
   useEffect(() => {          // an unfinished workout: this device first, then (if none) the cloud copy so another device can resume
@@ -34,7 +35,7 @@ export default function HomePage() {
   const planned = routine.filter(d => d.kind === 'workout').length;
   async function discardActive() { clearActive(uid); if (supabase) await clearActiveCloud(supabase).catch(() => {}); setResume(null); setConfirmDiscard(false); }
   return (<Shell>
-    <Brand />
+    <div className="homehead"><Brand /><Link href="/profile" aria-label="Open your profile"><Avatar url={avatarUrl} loading={avatarLoading} size={44} /></Link></div>
     <div className="sec"><h1>{greeting}.</h1>
       <p className="muted">{now.toLocaleDateString('en', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
     {resume && <section className="card sec stack" style={{ borderColor: 'var(--accent-text)' }}>

@@ -6,12 +6,13 @@ import { WeeklyRoutine, Theme, applyTheme, readCache, writeCache, clearCache, re
 import { fetchRoutine, pushRoutine, fetchProfile, saveTheme } from '@/lib/repo';
 import { Workout, WkCache, fetchWorkouts, pushWorkout, removeWorkout, readWk, writeWk, clearWk, isNetworkError } from '@/lib/workouts';
 import { SessionPayload, PR, WeekMap, Snapshot, isoDate, weekStart, addDays, materialize, fetchWeek, fetchSnapshot, pushSession, readOutbox, writeOutbox, readFailed, writeFailed, readSched, writeSched, readActive, clearSessionDeviceData } from '@/lib/session';
+import { readAvatar, writeAvatar, clearAvatar, fetchAvatarPath, uploadAvatar, downloadAvatar, deleteAvatarObject, setAvatarPath, blobToDataUrl, friendlyStorageError } from '@/lib/avatar';
 import AuthScreen from './AuthScreen';
 import { Brand } from './Shell';
 
 type Status = 'loading' | 'unconfigured' | 'signedOut' | 'recovery' | 'loadingData' | 'ready' | 'error';
 type SaveResult = { ok: boolean; sync: 'synced' | 'pending'; error?: string };
-type Ctx = { uid: string; week: WeekMap; snapshot: Snapshot | null; refreshWeek: () => Promise<void>; saveSession: (p: SessionPayload) => Promise<{ sync: 'synced' | 'pending'; prs: PR[] }>;
+type Ctx = { avatarUrl: string | null; avatarLoading: boolean; saveAvatar: (b: Blob) => Promise<void>; removeAvatar: () => Promise<void>; uid: string; week: WeekMap; snapshot: Snapshot | null; refreshWeek: () => Promise<void>; saveSession: (p: SessionPayload) => Promise<{ sync: 'synced' | 'pending'; prs: PR[] }>;
   workouts: Workout[]; defaults: { set: number; exercise: number }; syncIssue: string;
   saveWorkout: (w: Workout) => Promise<SaveResult>; deleteWorkout: (id: string) => Promise<SaveResult>;
   email: string; routine: WeeklyRoutine | null; sync: 'synced' | 'pending'; theme: Theme;
@@ -33,6 +34,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [wkPending, setWkPending] = useState(false);
   const [defaults, setDefaults] = useState({ set: 90, exercise: 120 });
   const [syncIssue, setSyncIssue] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null); const [avatarLoading, setAvatarLoading] = useState(false); const avatarPath = useRef<string | null>(null);
   const [week, setWeek] = useState<WeekMap>({}); const [snapshot, setSnapshot] = useState<Snapshot | null>(null); const [outboxN, setOutboxN] = useState(0);
   const wk = useRef<WkCache>({ workouts: [], pending: [], deleted: [] });
   const uidRef = useRef<string | undefined>(undefined);
@@ -77,7 +79,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const { data: sub } = supabase.auth.onAuthStateChange((ev, s) => {
       if (ev === 'PASSWORD_RECOVERY') { recovery.current = true; setStatus('recovery'); }
       setSession(s);
-      if (!s) { setRoutine(null); setLegacy(null); setStatus('signedOut'); }
+      if (!s) { setRoutine(null); setLegacy(null); setAvatarUrl(null); avatarPath.current = null; setStatus('signedOut'); }
     });
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -88,6 +90,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       setStatus('loadingData');
       const c = readCache(uid);
+      const ac = readAvatar(uid); if (ac) { setAvatarUrl(ac.dataUrl); avatarPath.current = ac.path; }      // show the saved picture instantly, then confirm with the cloud
       const wc = readWk(uid); wk.current = wc ?? { workouts: [], pending: [], deleted: [] }; commit(wk.current);
       setOutboxN(readOutbox(uid).length); const sc = readSched(uid); if (sc && sc.weekOf === isoDate(weekStart())) { setWeek(sc.week); setSnapshot(sc.snapshot); }
       try {
@@ -104,6 +107,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         else if (readLegacy() && !localStorage.getItem('calix:legacy-dismissed:' + uid)) setLegacy(readLegacy());
         if (prof) { setThemeState(prof.theme); applyTheme(prof.theme); }
         setStatus('ready');
+        void syncAvatar(db, uid);
       } catch (e) {
         if (dead) return;
         if (c || wc) { if (c) setRoutine(c.routine); setSync('pending'); setStatus('ready'); }   // offline: open from the device cache
@@ -161,8 +165,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     catch (e) { if (isNetworkError(e)) { setSync('pending'); return { sync: 'pending', prs: [] }; }
       writeOutbox(uid, readOutbox(uid).filter(x => x.client_id !== p.client_id)); writeFailed(uid, [...readFailed(uid), p]); setOutboxN(readOutbox(uid).length); setSyncIssue(`Your workout couldn’t be saved: ${msg(e)}`); throw e; }
   };
+  // Profile picture: the cloud (profiles.avatar_path + private Storage file) is the truth; the device keeps a copy for instant/offline display.
+  async function syncAvatar(db: typeof supabase & object, u: string) {
+    const path = await fetchAvatarPath(db, u); if (path === undefined || uidRef.current !== u) return;   // undefined: not readable (migration not run) -> leave as is
+    avatarPath.current = path;
+    if (!path) { clearAvatar(u); setAvatarUrl(null); return; }
+    const ac = readAvatar(u); if (ac?.path === path) { setAvatarUrl(ac.dataUrl); return; }
+    setAvatarLoading(true);
+    try { const d = await downloadAvatar(db, path); if (uidRef.current !== u) return; writeAvatar(u, { path, dataUrl: d }); setAvatarUrl(d); }
+    catch { /* keep any cached picture, otherwise the default avatar shows */ }
+    finally { setAvatarLoading(false); }
+  }
+  const saveAvatar = async (blob: Blob) => {
+    if (!supabase || !uid) throw new Error('Not signed in.');
+    const old = avatarPath.current; let path: string | null = null;
+    try {
+      path = await uploadAvatar(supabase, uid, blob);
+      try { await setAvatarPath(supabase, uid, path); } catch (e) { void deleteAvatarObject(supabase, path).catch(() => {}); throw e; }   // never leave a stray file behind
+    } catch (e) { throw new Error(friendlyStorageError(e)); }
+    const dataUrl = await blobToDataUrl(blob);
+    avatarPath.current = path; writeAvatar(uid, { path, dataUrl }); setAvatarUrl(dataUrl);           // Home and Profile update at once
+    if (old && old !== path) void deleteAvatarObject(supabase, old).catch(() => {});                    // best effort: the new picture is already saved
+  };
+  const removeAvatar = async () => {
+    if (!supabase || !uid) throw new Error('Not signed in.');
+    const old = avatarPath.current;
+    try { await setAvatarPath(supabase, uid, null); } catch (e) { throw new Error(friendlyStorageError(e)); }
+    avatarPath.current = null; clearAvatar(uid); setAvatarUrl(null);
+    if (old) void deleteAvatarObject(supabase, old).catch(() => {});
+  };
   const setTheme = (t: Theme) => { setThemeState(t); applyTheme(t); if (supabase && uid) saveTheme(supabase, uid, t).catch(() => {}); };
-  const signOut = async () => { if (uid && !readCache(uid)?.pending && !wk.current.pending.length && !wk.current.deleted.length && !readOutbox(uid).length && !readFailed(uid).length && !readActive(uid)) { clearCache(uid); clearWk(uid); clearSessionDeviceData(uid); } await supabase?.auth.signOut(); };
+  const signOut = async () => { if (uid) clearAvatar(uid); if (uid && !readCache(uid)?.pending && !wk.current.pending.length && !wk.current.deleted.length && !readOutbox(uid).length && !readFailed(uid).length && !readActive(uid)) { clearCache(uid); clearWk(uid); clearSessionDeviceData(uid); } await supabase?.auth.signOut(); };
 
   async function importLegacy() {
     if (!legacy) return; const r = legacy;
@@ -183,5 +216,5 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     {err && <p role="alert" style={{ color: '#E5584F' }}>{err}</p>}
     <button className="btn primary" onClick={importLegacy}>Import routine</button>
     <button className="btn" onClick={() => { localStorage.setItem('calix:legacy-dismissed:' + uid, '1'); setLegacy(null); }}>Start fresh</button></div>);
-  return <C.Provider value={{ uid: uid ?? '', week, snapshot, refreshWeek, saveSession, workouts, defaults, syncIssue, saveWorkout, deleteWorkout, email: session?.user.email ?? '', routine, sync: sync === 'pending' || wkPending || outboxN > 0 ? 'pending' : 'synced', theme, saveRoutine, retrySync, setTheme, signOut }}>{children}</C.Provider>;
+  return <C.Provider value={{ avatarUrl, avatarLoading, saveAvatar, removeAvatar, uid: uid ?? '', week, snapshot, refreshWeek, saveSession, workouts, defaults, syncIssue, saveWorkout, deleteWorkout, email: session?.user.email ?? '', routine, sync: sync === 'pending' || wkPending || outboxN > 0 ? 'pending' : 'synced', theme, saveRoutine, retrySync, setTheme, signOut }}>{children}</C.Provider>;
 }

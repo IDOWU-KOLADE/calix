@@ -1,7 +1,7 @@
 # CALIX (Phase 4: workout engine)
 
 ## One-time Supabase setup
-1. Create a Supabase project, then run the files in `supabase/migrations/` in order in the SQL Editor: `001_calix_schema.sql`, `003_workouts.sql`, then `004_sessions.sql`. (`002_grants.sql` is only for projects that ran an older 001 without the grants at its end.)
+1. Create a Supabase project, then run the files in `supabase/migrations/` in order in the SQL Editor: `001_calix_schema.sql`, `003_workouts.sql`, `004_sessions.sql`, then `005_avatars.sql` (profile pictures: adds `profiles.avatar_path`, creates the private `avatars` Storage bucket and its policies). (`002_grants.sql` is only for projects that ran an older 001 without the grants at its end.)
 2. Copy `.env.example` to `.env.local` and fill in the Project URL and the anon/publishable key.
 3. In Supabase > Authentication > URL Configuration, set the Site URL and add your app address under Redirect URLs.
 
