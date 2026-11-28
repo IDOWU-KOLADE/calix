@@ -53,3 +53,27 @@ h2{font-size:17px;font-weight:600}
 .chipbtn{border:1px solid var(--border);background:transparent;color:var(--text);border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
 textarea.input{height:auto;min-height:72px;padding:10px 12px;resize:vertical}
 select.input{appearance:auto}
+/* Phase 4: workout engine */
+.num{font-variant-numeric:tabular-nums;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.num.big,.big.num{font-size:28px;font-weight:600;line-height:1.1}
+.day .dot.ok{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.day .dot.partial{border-color:#E0A53A;color:#E0A53A}
+.day .dot.cancel{border-color:#E5584F;color:#E5584F}
+.day .dot.skip{background:var(--surface2);color:var(--muted)}
+.train{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+.tbar{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0}
+.iconbtn.big{width:56px;height:56px;border-radius:12px}
+.clock{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;font-size:34px;font-weight:600;line-height:1.1;letter-spacing:.02em}
+.clock.lime{color:var(--accent-text)}
+.card.rest{margin-top:12px;border-color:var(--accent-text)}
+.setrow{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface2);color:var(--text);font:inherit;width:100%}
+.setrow.done{border-color:transparent}
+.setrow.done>svg{color:var(--accent-text);flex:none}
+.setrow.current{border-color:var(--accent-text);align-items:stretch;flex-direction:column}
+.setrow.listrow{cursor:pointer}
+.setrow.listrow[aria-current=true]{border-color:var(--accent-text)}
+.vstep{display:grid;grid-template-columns:56px 1fr 56px;gap:8px;align-items:center}
+.vin{display:flex;align-items:center;gap:8px}
+.vin .input{text-align:center;height:56px;font-size:24px;min-width:0}
+details summary{min-height:44px;display:flex;align-items:center}
+@media (prefers-reduced-motion:no-preference){.card.rest{animation:in .18s ease-out}@keyframes in{from{opacity:.4;transform:translateY(-4px)}to{opacity:1;transform:none}}}

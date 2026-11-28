@@ -1,0 +1,45 @@
+# CALIX roadmap (kept current; nothing from the original specification is dropped)
+
+## Done
+1. Foundation  2. Cloud and auth (Supabase Auth + Postgres, RLS everywhere)  3. Routine builder (weekly template, workouts, exercises)
+4. **Workout engine (physique)**: prepare, train, complete; rest and hold timers; pause; resume after interruption; partial and cancelled sessions;
+   previous performance; personal records; offline finish with later sync (idempotent); dated sessions created lazily from the weekly template.
+
+## Rules for dated sessions (approved)
+- The weekly routine is a permanent recurring template. It is never recreated.
+- Dated sessions are created lazily, only up to today. Future days stay "virtual", so routine edits change all future days but never an existing record.
+- Past completed sessions are immutable. Past unfinished days become Skipped automatically. Rest days never create a row and are never missed.
+- An unscheduled workout (for example on a rest day) never changes the routine.
+
+## Phase 5: Skills
+Skill setup, stages, drills, skill session templates, skill weekly schedule, skill execution reusing the Phase 4 engine. Skill and Physique stay independent.
+
+## Phase 6: Schedule (original rescheduling logic, must be preserved)
+- Weekly view and agenda; scheduled-session instances; missed days suggest or become Skipped.
+- **Move only this session**: one-time move; does not touch the weekly template.
+- **Move this session and shift subsequent sessions**: temporary shift; does not touch the weekly template.
+- **Same-week swap** (for example Monday <-> Thursday): both workouts stay accounted for; the other workout can never silently disappear.
+- Neither option changes the weekly template unless the user deliberately edits the template (scope chooser: this session only / update the routine).
+- (The unique key on scheduled sessions is already deferrable so swaps can be done atomically.)
+
+## Phase 7: History, Progress, Journal, Body measurements
+History with limited editing and PR recalculation, consistency (defined with the user), milestones, journal, body measurements.
+
+## Phase 8: Settings, data and PWA (original spec items kept here)
+- Units (metric stored, imperial displayed), rest defaults, sound and vibration preferences (stored in profile), export my data, delete account (secure server function), routine PDF export.
+- PWA: web manifest, icons, splash, **service worker** (offline cold start), install prompt, desktop sidebar layout, onboarding polish, Inter Tight font.
+- **Notification preferences and push subscriptions**: Web Push with VAPID; Supabase scheduled functions send reminders; the secret key stays server-side only.
+- Proper SMTP provider for auth emails; optional Google sign-in.
+
+## Cross-cutting requirements from the original specification (status)
+| Requirement | Status |
+|---|---|
+| Supabase authentication and PostgreSQL | Done (Phase 2) |
+| User profiles, workout plans, weekly templates | Done (Phases 2 and 3) |
+| Exercise records and completed sessions | Done (Phase 4) |
+| Secure database policies (RLS, composite foreign keys, explicit grants) | Done; every new table or function repeats the pattern |
+| Offline workout logging with later synchronization | Done for finished workouts (Phase 4). Offline cold start of the app itself needs the service worker (Phase 8) |
+| Cloud synchronization | Done for routine, workouts, sessions. Active-session copy is best effort |
+| Temporary schedule changes | Phase 6 |
+| Notification preferences and push subscriptions | Tables exist; UI, Web Push and scheduled sending in Phase 8 |
+| Service worker | Phase 8 |

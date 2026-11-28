@@ -5,12 +5,14 @@ import { supabase, configured } from '@/lib/supabase';
 import { WeeklyRoutine, Theme, applyTheme, readCache, writeCache, clearCache, readLegacy, clearLegacy } from '@/lib/routine';
 import { fetchRoutine, pushRoutine, fetchProfile, saveTheme } from '@/lib/repo';
 import { Workout, WkCache, fetchWorkouts, pushWorkout, removeWorkout, readWk, writeWk, clearWk, isNetworkError } from '@/lib/workouts';
+import { SessionPayload, PR, WeekMap, Snapshot, isoDate, weekStart, addDays, materialize, fetchWeek, fetchSnapshot, pushSession, readOutbox, writeOutbox, readFailed, writeFailed, readSched, writeSched, readActive, clearSessionDeviceData } from '@/lib/session';
 import AuthScreen from './AuthScreen';
 import { Brand } from './Shell';
 
 type Status = 'loading' | 'unconfigured' | 'signedOut' | 'recovery' | 'loadingData' | 'ready' | 'error';
 type SaveResult = { ok: boolean; sync: 'synced' | 'pending'; error?: string };
-type Ctx = { workouts: Workout[]; defaults: { set: number; exercise: number }; syncIssue: string;
+type Ctx = { uid: string; week: WeekMap; snapshot: Snapshot | null; refreshWeek: () => Promise<void>; saveSession: (p: SessionPayload) => Promise<{ sync: 'synced' | 'pending'; prs: PR[] }>;
+  workouts: Workout[]; defaults: { set: number; exercise: number }; syncIssue: string;
   saveWorkout: (w: Workout) => Promise<SaveResult>; deleteWorkout: (id: string) => Promise<SaveResult>;
   email: string; routine: WeeklyRoutine | null; sync: 'synced' | 'pending'; theme: Theme;
   saveRoutine: (r: WeeklyRoutine) => Promise<'synced' | 'pending'>; retrySync: () => Promise<void>;
@@ -31,6 +33,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [wkPending, setWkPending] = useState(false);
   const [defaults, setDefaults] = useState({ set: 90, exercise: 120 });
   const [syncIssue, setSyncIssue] = useState('');
+  const [week, setWeek] = useState<WeekMap>({}); const [snapshot, setSnapshot] = useState<Snapshot | null>(null); const [outboxN, setOutboxN] = useState(0);
   const wk = useRef<WkCache>({ workouts: [], pending: [], deleted: [] });
   const uidRef = useRef<string | undefined>(undefined);
   const recovery = useRef(false);
@@ -48,6 +51,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       commit({ ...wk.current, pending: wk.current.pending.filter(x => x !== id) });
     }
   }
+
+  // Finished workouts wait here until the cloud confirms them. Network failure stops the queue; a server rejection moves that workout to a
+  // separate 'failed' list on the device (never silently dropped) and reports it.
+  async function flushOutbox(db: typeof supabase & object) {
+    const u = uidRef.current; if (!u) return;
+    for (const p of [...readOutbox(u)]) {
+      try { await pushSession(db, p); }
+      catch (e) { if (isNetworkError(e)) throw e; writeFailed(u, [...readFailed(u), p]); setSyncIssue(`A finished workout (“${p.name}”) couldn’t be saved: ${msg(e)}`); }
+      writeOutbox(u, readOutbox(u).filter(x => x.client_id !== p.client_id)); setOutboxN(readOutbox(u).length);
+    }
+  }
+  // Dated sessions are created lazily (only up to today), past unfinished days become Skipped, then this week's real data is read.
+  async function loadWeek(db: typeof supabase & object, u: string) {
+    const now = new Date(), from = weekStart(now), weekOf = isoDate(from);
+    try { await materialize(db, isoDate(now)); } catch { /* best effort: reading still works */ }
+    const [w, snap] = await Promise.all([fetchWeek(db, weekOf, isoDate(addDays(from, 6))), fetchSnapshot(db, from)]);
+    setWeek(w); setSnapshot(snap); writeSched(u, { week: w, snapshot: snap, weekOf });
+  }
+  const refreshWeek = useCallback(async () => { if (supabase && uidRef.current) { try { await loadWeek(supabase, uidRef.current); } catch {} } }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!supabase) return;
@@ -67,14 +89,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setStatus('loadingData');
       const c = readCache(uid);
       const wc = readWk(uid); wk.current = wc ?? { workouts: [], pending: [], deleted: [] }; commit(wk.current);
+      setOutboxN(readOutbox(uid).length); const sc = readSched(uid); if (sc && sc.weekOf === isoDate(weekStart())) { setWeek(sc.week); setSnapshot(sc.snapshot); }
       try {
         if (c?.pending) { await pushRoutine(db, c.routine); writeCache(uid, { routine: c.routine, pending: false }); }
         await flushWk(db);
+        await flushOutbox(db);
         const [cloud, prof, cloudWk] = await Promise.all([fetchRoutine(db), fetchProfile(db, uid), fetchWorkouts(db)]);
         if (dead) return;
         commit({ workouts: cloudWk, pending: [], deleted: [] });
         if (prof) setDefaults({ set: prof.rest_between_sets, exercise: prof.rest_between_exercises });
         setRoutine(cloud); setSync('synced');
+        if (cloud) { try { await loadWeek(db, uid); } catch { /* keep the device copy */ } }
         if (cloud) writeCache(uid, { routine: cloud, pending: false });
         else if (readLegacy() && !localStorage.getItem('calix:legacy-dismissed:' + uid)) setLegacy(readLegacy());
         if (prof) { setThemeState(prof.theme); applyTheme(prof.theme); }
@@ -98,7 +123,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!supabase || !uid) return; const c = readCache(uid);
     try {
       if (c?.pending) { await pushRoutine(supabase, c.routine); writeCache(uid, { routine: c.routine, pending: false }); }
-      await flushWk(supabase); setSync('synced');
+      await flushWk(supabase); await flushOutbox(supabase); setSync('synced'); await loadWeek(supabase, uid);
     } catch { setSync('pending'); }
   }, [uid]);
   useEffect(() => { const h = () => { retrySync(); }; window.addEventListener('online', h); return () => window.removeEventListener('online', h); }, [retrySync]);
@@ -129,8 +154,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try { await removeWorkout(supabase, id); commit({ ...wk.current, deleted: wk.current.deleted.filter(x => x !== id) }); return { ok: true, sync: 'synced' }; }
     catch (e) { if (isNetworkError(e)) { setSync('pending'); return { ok: true, sync: 'pending' }; } setSyncIssue(msg(e)); return { ok: false, sync: 'synced', error: msg(e) }; }
   };
+  const saveSession = async (p: SessionPayload): Promise<{ sync: 'synced' | 'pending'; prs: PR[] }> => {
+    if (!supabase || !uid) return { sync: 'pending', prs: [] };
+    writeOutbox(uid, [...readOutbox(uid).filter(x => x.client_id !== p.client_id), p]); setOutboxN(readOutbox(uid).length);   // device first, so a finished workout is never lost
+    try { const r = await pushSession(supabase, p); writeOutbox(uid, readOutbox(uid).filter(x => x.client_id !== p.client_id)); setOutboxN(readOutbox(uid).length); await refreshWeek(); return { sync: 'synced', prs: r.prs }; }
+    catch (e) { if (isNetworkError(e)) { setSync('pending'); return { sync: 'pending', prs: [] }; }
+      writeOutbox(uid, readOutbox(uid).filter(x => x.client_id !== p.client_id)); writeFailed(uid, [...readFailed(uid), p]); setOutboxN(readOutbox(uid).length); setSyncIssue(`Your workout couldn’t be saved: ${msg(e)}`); throw e; }
+  };
   const setTheme = (t: Theme) => { setThemeState(t); applyTheme(t); if (supabase && uid) saveTheme(supabase, uid, t).catch(() => {}); };
-  const signOut = async () => { if (uid && !readCache(uid)?.pending && !wk.current.pending.length && !wk.current.deleted.length) { clearCache(uid); clearWk(uid); } await supabase?.auth.signOut(); };
+  const signOut = async () => { if (uid && !readCache(uid)?.pending && !wk.current.pending.length && !wk.current.deleted.length && !readOutbox(uid).length && !readFailed(uid).length && !readActive(uid)) { clearCache(uid); clearWk(uid); clearSessionDeviceData(uid); } await supabase?.auth.signOut(); };
 
   async function importLegacy() {
     if (!legacy) return; const r = legacy;
@@ -151,5 +183,5 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     {err && <p role="alert" style={{ color: '#E5584F' }}>{err}</p>}
     <button className="btn primary" onClick={importLegacy}>Import routine</button>
     <button className="btn" onClick={() => { localStorage.setItem('calix:legacy-dismissed:' + uid, '1'); setLegacy(null); }}>Start fresh</button></div>);
-  return <C.Provider value={{ workouts, defaults, syncIssue, saveWorkout, deleteWorkout, email: session?.user.email ?? '', routine, sync: sync === 'pending' || wkPending ? 'pending' : 'synced', theme, saveRoutine, retrySync, setTheme, signOut }}>{children}</C.Provider>;
+  return <C.Provider value={{ uid: uid ?? '', week, snapshot, refreshWeek, saveSession, workouts, defaults, syncIssue, saveWorkout, deleteWorkout, email: session?.user.email ?? '', routine, sync: sync === 'pending' || wkPending || outboxN > 0 ? 'pending' : 'synced', theme, saveRoutine, retrySync, setTheme, signOut }}>{children}</C.Provider>;
 }
