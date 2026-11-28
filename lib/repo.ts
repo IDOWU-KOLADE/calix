@@ -16,13 +16,13 @@ export async function pushRoutine(db: SupabaseClient, r: WeeklyRoutine): Promise
   const { error } = await db.rpc('save_weekly_routine', { p_days: r.map(d => (d.kind === 'workout' ? d.name : null)) });
   if (error) throw error;
 }
-export async function fetchProfile(db: SupabaseClient, uid: string): Promise<{ theme: Theme } | null> {
-  const got = await db.from('profiles').select('theme').eq('id', uid).maybeSingle();
+export async function fetchProfile(db: SupabaseClient, uid: string): Promise<{ theme: Theme; rest_between_sets: number; rest_between_exercises: number } | null> {
+  const got = await db.from('profiles').select('theme,rest_between_sets,rest_between_exercises').eq('id', uid).maybeSingle();
   if (got.error) throw got.error;
-  if (got.data) return got.data as { theme: Theme };
+  if (got.data) return got.data as any;
   const ins = await db.from('profiles').upsert({ id: uid }, { onConflict: 'id', ignoreDuplicates: true });   // self-heal if the signup trigger was missed
   if (ins.error) throw ins.error;
-  return { theme: 'dark' };
+  return { theme: 'dark', rest_between_sets: 90, rest_between_exercises: 120 };
 }
 export async function saveTheme(db: SupabaseClient, uid: string, theme: Theme) {
   const { error } = await db.from('profiles').update({ theme }).eq('id', uid);

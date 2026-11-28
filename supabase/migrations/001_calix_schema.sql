@@ -1,4 +1,4 @@
--- CALIX schema v1. Run once in the Supabase SQL Editor.
+-- CALIX schema v1. Run once in the Supabase SQL Editor. (If you ran an earlier copy without the grants at the end, run 002_grants.sql instead.)
 -- Every user-owned table has Row Level Security enabled AND forced, with policies scoped to auth.uid().
 -- Child tables use composite foreign keys (id, user_id) so a row can never point at another user's parent row.
 
@@ -246,3 +246,8 @@ begin
 end $$;
 revoke execute on function public.save_weekly_routine(jsonb) from public, anon;
 grant  execute on function public.save_weekly_routine(jsonb) to authenticated;
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant execute on function public.save_weekly_routine(jsonb) to authenticated;
+revoke all on all tables in schema public from anon;
+revoke execute on function public.save_weekly_routine(jsonb) from anon, public;
