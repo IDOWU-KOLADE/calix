@@ -1,0 +1,90 @@
+import json, time, subprocess, datetime
+from playwright.sync_api import sync_playwright
+UID='cccccccc-0000-0000-0000-000000000003'; TOK=open('/tmp/jwtC').read().strip()
+sess=json.dumps({"access_token":TOK,"token_type":"bearer","expires_in":2592000,"expires_at":int(time.time())+2592000,"refresh_token":"x","user":{"id":UID,"aud":"authenticated","role":"authenticated","email":"c@x.com","app_metadata":{},"user_metadata":{},"created_at":"2026-01-01T00:00:00Z"}})
+def sql(q): return subprocess.run(['su','postgres','-c',f'psql -At -d calixtest -c "{q}"'],capture_output=True,text=True).stdout.strip()
+res=[]
+def check(c,m): res.append(bool(c)); print('ok  ' if c else 'FAIL',m)
+WD=datetime.date.today().weekday()   # 0 = Monday, matches CALIX
+sql("truncate skills, skill_session_templates, workout_sessions, scheduled_sessions, personal_records, active_sessions cascade")
+# physique routine: a workout today, so both systems are scheduled the same day
+sql(f"select 1") 
+subprocess.run(['su','postgres','-c',f"psql -q -d calixtest -c \"set role authenticated; set request.jwt.claim.sub='{UID}'; select public.save_weekly_routine(('[' || (select string_agg(case when g={WD} then '\\\"Push\\\"' else 'null' end, ',') from generate_series(0,6) g) || ']')::jsonb)\""],capture_output=True)
+def finish_hold(pg, secs):
+    pg.click('button:has-text("Start hold")'); time.sleep(secs); pg.click('button:has-text("Finish hold")')
+with sync_playwright() as p:
+    b=p.chromium.launch(); ctx=b.new_context(viewport={'width':390,'height':844}); ctx.add_init_script(f"if(!localStorage.getItem('sb-localhost-auth-token')) localStorage.setItem('sb-localhost-auth-token', {json.dumps(sess)});")
+    pg=ctx.new_page(); errs=[]; pg.on('pageerror',lambda e:errs.append(str(e)))
+    pg.goto('http://localhost:3200/'); pg.wait_for_selector('text=Good')
+    check(pg.locator('text=No skills yet').count()==1, 'Home skill card starts empty, with no preset skills')
+    # ---- create a skill: stages + drills
+    pg.goto('http://localhost:3200/skills'); pg.click('a:has-text("New skill")'); pg.wait_for_selector('#sk')
+    pg.fill('#sk','Handstand')
+    pg.click('button:has-text("Add stage")'); pg.fill('[aria-label="Stage 1 name"]','Wall')
+    pg.click('button:has-text("Add stage")'); pg.fill('[aria-label="Stage 2 name"]','Freestanding')
+    pg.locator('button:has-text("Set as current")').first.click()
+    pg.click('button:has-text("Add drill")'); pg.fill('#dn','Wall hold'); pg.fill('#ds','2'); pg.fill('#dg','3'); pg.click('[role=dialog] button.primary')
+    pg.click('button:has-text("Add drill")'); pg.fill('#dn','Kick-ups'); pg.select_option('#dt','attempts'); pg.fill('#ds','1'); pg.fill('#dg','5'); pg.click('[role=dialog] button.primary')
+    pg.click('button:has-text("Save skill")'); pg.wait_for_selector('text=Saved.')
+    check(sql("select count(*) from skill_stages")=='2' and sql("select count(*) from skill_drills")=='2', 'skill saved with 2 stages and 2 drills')
+    check(sql("select st.name from skills s join skill_stages st on st.id=s.current_stage_id")=='Wall', 'current stage set manually to Wall')
+    pg.screenshot(path='/tmp/s5_skill.png', full_page=True)
+    # ---- skill session template
+    pg.goto('http://localhost:3200/skills?tab=sessions'); pg.click('a:has-text("New skill session")'); pg.wait_for_selector('#tn'); pg.fill('#tn','Handstand day')
+    pg.click('button:has-text("Add drills")'); pg.check('#p'+sql("select id from skill_drills where name='Wall hold'")); pg.check('#p'+sql("select id from skill_drills where name='Kick-ups'")); pg.click('[role=dialog] button.primary')
+    pg.click('button:has-text("Save skill session")'); pg.wait_for_selector('text=Handstand day')
+    check(sql("select count(*) from skill_template_drills")=='2', 'skill session saved with 2 drills in order')
+    # ---- skill weekly schedule for today's weekday
+    pg.click('button:has-text("Schedule")'); pg.wait_for_selector(f'#d{WD}'); pg.select_option(f'#d{WD}', label='Handstand day'); pg.wait_for_selector('text=future days only')
+    check(sql(f"select count(*) from skill_weekly_plan where template_id is not null and user_id='{UID}'")=='1', 'skill weekly schedule saved')
+    check(sql(f"select count(*) from weekly_plan where workout_id is not null and user_id='{UID}'")=='1', 'physique routine untouched (still 1 day)')
+    # ---- Home: both cards today, separate
+    pg.goto('http://localhost:3200/'); pg.wait_for_selector('text=Start session')
+    check(pg.locator('a:has-text("Start workout")').count()==1 and pg.locator('a:has-text("Start session")').count()==1, 'Home shows a physique Start workout AND a separate skill Start session')
+    check(sql("select count(*) from scheduled_sessions where system='skill'")=='1', 'dated skill session created lazily for today')
+    pg.screenshot(path='/tmp/s5_home.png')
+    # ---- run the skill session
+    pg.click('a:has-text("Start session")'); pg.wait_for_selector('button:has-text("Start workout")')
+    check('Handstand' in pg.inner_text('main') and 'Wall' in pg.inner_text('main'), 'Prepare shows skill and stage')
+    pg.click('button:has-text("Start workout")'); pg.wait_for_selector('button:has-text("Start hold")')
+    finish_hold(pg,4.2); pg.wait_for_selector('[aria-label="Rest time left"]'); pg.click('button:has-text("Skip")')
+    finish_hold(pg,1.2); pg.wait_for_selector('text=Rest between exercises'); pg.click('button:has-text("Skip")')
+    pg.wait_for_selector('button:has-text("Complete set")'); pg.click('button:has-text("Complete set")')
+    pg.click('button:has-text("Finish workout")'); pg.wait_for_selector('[role=dialog]'); pg.click('[role=dialog] button.primary'); pg.wait_for_selector('text=Saved to your account')
+    check('Skill training' in pg.inner_text('main') and 'Completed' in pg.inner_text('main'), 'skill completion summary')
+    check(sql("select count(*) from workout_sessions where system='skill' and status='completed'")=='1', 'one completed SKILL session saved')
+    check(sql("select skill_name||'/'||stage_name from session_exercises where name='Wall hold'")=='Handstand/Wall', 'session stores its own skill + stage snapshot')
+    check(sql("select status from scheduled_sessions where system='skill'")=='completed' and sql("select status from scheduled_sessions where system='physique'")=='scheduled', 'skill day completed; physique day untouched')
+    pg.goto('http://localhost:3200/'); pg.wait_for_selector('text=Completed today')
+    check(pg.locator('a:has-text("Start workout")').count()==1, 'physique workout still available the same day')
+    # ---- change configuration: rename drill + stage, move current stage, delete a drill. History must not change.
+    hid=sql("select id from skills")
+    pg.goto(f'http://localhost:3200/skill?id={hid}'); pg.wait_for_selector('#sk')
+    pg.fill('[aria-label="Stage 1 name"]','Wall (renamed)')
+    pg.locator('button:has-text("Set as current"):not([disabled])').first.click()    # the only enabled one = stage 2
+    pg.click('[aria-label="Edit Wall hold"]'); pg.fill('#dn','Wall hold v2'); pg.click('[role=dialog] button.primary')
+    pg.click('[aria-label="Remove Kick-ups"]')
+    pg.click('button:has-text("Save skill")'); pg.wait_for_selector('text=Saved.')
+    check(sql("select count(*) from skill_stages")=='2', 'both stages kept after changing current stage')
+    check(sql("select st.name from skills s join skill_stages st on st.id=s.current_stage_id")=='Freestanding', 'current stage is now Freestanding (manual)')
+    check(sql("select string_agg(name||'/'||coalesce(stage_name,''),',' order by position) from session_exercises")=='Wall hold/Wall,Kick-ups/Wall', 'past session untouched: still old drill names and old stage')
+    check(sql("select count(*) from skill_template_drills")=='1', 'removed drill left the session template')
+    # ---- unscheduled skill session after rename: record follows the drill
+    pg.goto('http://localhost:3200/skills?tab=sessions'); pg.click('a:has-text("Start now")'); pg.wait_for_selector('button:has-text("Start workout")')
+    check('Last time' in pg.inner_text('main'), 'previous performance follows the renamed drill (Last time shown)')
+    pg.click('button:has-text("Start workout")'); pg.wait_for_selector('button:has-text("Start hold")')
+    finish_hold(pg,6.3); pg.click('button:has-text("Skip")'); finish_hold(pg,1.2)
+    pg.click('button:has-text("Finish workout")'); pg.wait_for_selector('[role=dialog]'); pg.click('[role=dialog] button.primary'); pg.wait_for_selector('text=Saved to your account')
+    check('New personal record' in pg.inner_text('main') and 'Handstand' in pg.inner_text('main'), 'personal record found through the renamed drill')
+    check(sql("select system||':'||subject_name from personal_records")=='skill:Handstand · Wall hold v2', 'record stored under skill system only')
+    check(sql("select count(*) from personal_records where system='physique'")=='0', 'no physique records created by skill work')
+    check(sql("select count(*) from scheduled_sessions where system='skill'")=='1', 'unscheduled skill session did not alter the schedule')
+    # ---- delete the whole skill: history stays
+    pg.goto(f'http://localhost:3200/skill?id={hid}'); pg.wait_for_selector('#sk'); pg.click('button:has-text("Delete skill")'); pg.click('button.danger:has-text("Delete skill")'); pg.wait_for_selector('text=No skills yet')
+    check(sql("select count(*) from workout_sessions where system='skill'")=='2' and sql("select count(*) from session_sets")!='0', 'history kept after deleting the skill')
+    check(sql("select count(*) from personal_records")=='1', 'personal records kept after deleting the skill')
+    # ---- small screen
+    pg2=ctx.new_page(); pg2.set_viewport_size({'width':320,'height':640}); pg2.goto('http://localhost:3200/skills'); pg2.wait_for_selector('text=Skills')
+    check(not pg2.evaluate("document.documentElement.scrollWidth > document.documentElement.clientWidth"), 'no horizontal scroll at 320px (skills)')
+    print('JS errors:', errs[:3]); b.close()
+print('ALL PASSED' if all(res) else f'{res.count(False)} FAILED')

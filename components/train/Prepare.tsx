@@ -3,11 +3,11 @@ import { useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronUp, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import ExerciseSheet from '@/components/ExerciseSheet';
 import { Exercise, summary } from '@/lib/workouts';
-import { Mode, Prior, priorKey } from '@/lib/session';
+import { Mode, Prior, PriorItem, priorKeyOf } from '@/lib/session';
 import { unitOf } from '@/lib/workouts';
 
-export const priorText = (e: { name: string; type: Exercise['type'] }, prior: Record<string, Prior>) => {
-  const p = prior[priorKey(e.name, e.type)]; if (!p?.prev) return '';
+export const priorText = (e: PriorItem, prior: Record<string, Prior>) => {
+  const p = prior[priorKeyOf(e)]; if (!p?.prev) return '';
   const u = unitOf(e.type); return `Last time ${p.prev.sets.join(' / ')}${u ? ' ' + u : ''}${p.best !== null ? ` · best ${p.best}${u ? ' ' + u : ''}` : ''}`;
 };
 
@@ -35,6 +35,7 @@ export default function Prepare({ title, when, initial, recent, defaults, prior,
       <div className="stack" style={{ marginTop: 8 }}>
         {ex.map((e, i) => (<div className="card physique" key={e.id}>
           <h2 style={{ wordBreak: 'break-word' }}>{i + 1}. {e.name}</h2>
+          {(e as any).skill && <p className="muted" style={{ fontSize: 13 }}>{(e as any).skill.skillName}{(e as any).skill.stageName ? ` · ${(e as any).skill.stageName}` : ''}</p>}
           <p className="muted" style={{ fontSize: 13 }}>{summary(e)} · rest {e.rest ?? defaults.set}s{e.rest === null ? ' (default)' : ''}</p>
           {priorText(e, prior) && <p className="muted" style={{ fontSize: 13 }}>{priorText(e, prior)}</p>}
           {e.notes && <p className="muted" style={{ fontSize: 13 }}>{e.notes}</p>}
@@ -46,6 +47,6 @@ export default function Prepare({ title, when, initial, recent, defaults, prior,
         <button className="btn" onClick={() => setSheet({ index: null })} disabled={ex.length >= 40}><Plus size={18} strokeWidth={1.5} /> Add exercise</button></div></div>
     <button className="btn primary sec" style={{ height: 56 }} disabled={ex.length === 0} onClick={() => onStart(ex, mode)}><Play size={18} strokeWidth={1.5} /> Start workout</button>
     {sheet && <ExerciseSheet initial={sheet.index === null ? null : ex[sheet.index]} recent={recent} defaults={defaults} onClose={() => setSheet(null)}
-      onSave={e => { setEx(x => sheet.index === null ? [...x, e] : x.map((y, j) => (j === sheet.index ? e : y))); setSheet(null); }} />}
+      onSave={e => { setEx(x => sheet.index === null ? [...x, e] : x.map((y, j) => (j === sheet.index ? { ...y, ...e } : y))); setSheet(null); }} />}
   </main>);
 }

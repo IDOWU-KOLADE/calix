@@ -1,9 +1,11 @@
 'use client';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Shell from '@/components/Shell';
 import Link from 'next/link';
 import { useApp } from '@/components/AppProvider';
+import { useSkills } from '@/components/SkillsProvider';
+import { templateExercises } from '@/lib/skills';
 import { supabase } from '@/lib/supabase';
 import { Exercise } from '@/lib/workouts';
 import { Active, Mode, PR, Prior, SessionPayload, buildPayload, clearActive, clearActiveCloud, endRest, fetchPrior, holdAlertDue, isoDate, markHoldAlerted,
@@ -16,14 +18,17 @@ import Done from '@/components/train/Done';
 function Train() {
   const router = useRouter(); const q = useSearchParams();
   const { uid, workouts, defaults, saveSession } = useApp();
-  const wid = q.get('w') ?? '', date = q.get('date') ?? '';
+  const wid = q.get('w') ?? '', sid = q.get('s') ?? '', date = q.get('date') ?? '';
+  const { data: sk, ready: skReady, refreshWeek: refreshSkillWeek } = useSkills();
   const [a, setA] = useState<Active | null>(null); const aRef = useRef<Active | null>(null);
   const [ready, setReady] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [prior, setPrior] = useState<Record<string, Prior>>({});
   const [done, setDone] = useState<null | { p: SessionPayload; prs: PR[]; sync: 'synced' | 'pending'; error?: string }>(null);
   const [saving, setSaving] = useState(false);
-  const workout = workouts.find(w => w.id === wid) ?? null;
+  const workout = sid ? null : workouts.find(w => w.id === wid) ?? null;
+  const template = sid ? sk.templates.find(t => t.id === sid) ?? null : null;
+  const source = useMemo(() => (template ? templateExercises(sk, template) : workout?.exercises ?? []), [template, sk, workout]);   // a skill session's drills come with their skill/stage snapshot
 
   const apply = useCallback((f: (x: Active) => Active) => {
     if (!aRef.current) return; const n = f(aRef.current); aRef.current = n; setA(n); setNow(Date.now()); if (uid) writeActive(uid, n);   // setNow: redraw with a fresh clock so a just-started timer never shows stale time
@@ -31,7 +36,8 @@ function Train() {
   useEffect(() => { const x = uid ? readActive(uid) : null; aRef.current = x; setA(x); setReady(true); }, [uid]);
 
   // previous performance for the exercises on screen (cached on the device for offline use)
-  const list = (a ? a.exercises : workout?.exercises ?? []).map(e => ({ name: e.name, type: e.type })); const namesKey = JSON.stringify(list);
+  const sys = a ? (a.system ?? 'physique') : sid ? 'skill' : 'physique';
+  const list = (a ? a.exercises : source).map(e => ({ name: e.name, type: e.type, skill: (e as any).skill, system: sys as 'physique' | 'skill' })); const namesKey = JSON.stringify(list);
   useEffect(() => { if (supabase && uid && list.length) fetchPrior(supabase, uid, list).then(setPrior); }, [uid, namesKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // clock: only used to REDRAW. All values come from timestamps.
@@ -50,7 +56,7 @@ function Train() {
   async function finish(status: 'completed' | 'partial' | 'cancelled') {
     const x = aRef.current; if (!x || saving) return; setSaving(true);
     const p = buildPayload(x, status, Date.now());
-    try { const r = await saveSession(p); setDone({ p, prs: r.prs, sync: r.sync }); }
+    try { const r = await saveSession(p); setDone({ p, prs: r.prs, sync: r.sync }); if (x.system === 'skill') void refreshSkillWeek(); }
     catch (e: any) { setDone({ p, prs: [], sync: 'pending', error: e?.message || 'Couldn’t save to your account.' }); }
     clearActive(uid); aRef.current = null; setA(null);                       // the finished record is safe in the outbox/cloud first
     if (supabase) clearActiveCloud(supabase).catch(() => {});
@@ -61,12 +67,17 @@ function Train() {
   if (!ready) return null;
   if (done) return <Done {...done} />;
   if (a) return <ActiveWorkout a={a} apply={apply} now={now} defaults={defaults} prior={prior} onFinish={finish} onDiscard={discard} onHome={() => router.push('/')} />;
-  if (!workout) return <Shell><h1>Workout not found</h1><p className="muted sec">It may have been deleted.</p><Link className="btn sec" href="/">Back to Home</Link></Shell>;
-  if (workout.exercises.length === 0) return <Shell><h1>Setup required</h1><p className="muted sec">“{workout.name}” has no exercises yet.</p><Link className="btn primary sec" href={`/workout?id=${workout.id}`}>Set up workout</Link></Shell>;
+  if (sid) {
+    if (!template) return skReady ? <Shell><h1>Skill session not found</h1><p className="muted sec">It may have been deleted.</p><Link className="btn sec" href="/skills?tab=sessions">Back to skills</Link></Shell> : null;
+    if (source.length === 0) return <Shell><h1>Setup required</h1><p className="muted sec">“{template.name}” has no drills yet.</p><Link className="btn primary sec" href={`/skill-session?id=${template.id}`}>Set up session</Link></Shell>;
+  }
+  if (!sid && !workout) return <Shell><h1>Workout not found</h1><p className="muted sec">It may have been deleted.</p><Link className="btn sec" href="/">Back to Home</Link></Shell>;
+  if (!sid && workout && workout.exercises.length === 0) return <Shell><h1>Setup required</h1><p className="muted sec">“{workout.name}” has no exercises yet.</p><Link className="btn primary sec" href={`/workout?id=${workout.id}`}>Set up workout</Link></Shell>;
   const scheduled = date && date === isoDate();
   const recent = Array.from(new Map(workouts.flatMap(w => w.exercises).map(e => [e.name.toLowerCase(), e] as const)).values()).slice(0, 8);
-  return <Prepare title={workout.name} when={scheduled ? 'Today’s workout' : 'Unscheduled workout'} initial={workout.exercises} recent={recent} defaults={defaults} prior={prior} mode0={readMode()}
+  const title = template?.name ?? workout!.name;
+  return <Prepare title={title} when={scheduled ? (sid ? 'Today’s skill session' : 'Today’s workout') : (sid ? 'Unscheduled skill session' : 'Unscheduled workout')} initial={source} recent={recent} defaults={defaults} prior={prior} mode0={readMode()}
     onBack={() => router.back()}
-    onStart={(ex: Exercise[], mode: Mode) => { unlockAudio(); writeMode(mode); const n = startActive(ex, { name: workout.name, workoutId: workout.id, scheduledDate: scheduled ? date : null, mode }, Date.now()); aRef.current = n; setA(n); writeActive(uid, n); setNow(Date.now()); }} />;
+    onStart={(ex: Exercise[], mode: Mode) => { unlockAudio(); writeMode(mode); const n = startActive(ex, { name: title, workoutId: workout?.id ?? null, scheduledDate: scheduled ? date : null, mode, system: sid ? 'skill' : 'physique', templateId: sid || null }, Date.now()); aRef.current = n; setA(n); writeActive(uid, n); setNow(Date.now()); }} />;
 }
 export default function Page() { return <Suspense fallback={null}><Train /></Suspense>; }

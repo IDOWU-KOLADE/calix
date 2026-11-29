@@ -8,12 +8,15 @@ import Shell, { Brand } from '@/components/Shell';
 import Avatar from '@/components/Avatar';
 import { todayIndex, DAY_NAMES } from '@/lib/routine';
 import { useApp } from '@/components/AppProvider';
+import { useSkills } from '@/components/SkillsProvider';
+import { currentStage, templateExercises } from '@/lib/skills';
 import { supabase } from '@/lib/supabase';
 import { Active, addDays, clearActive, clearActiveCloud, fetchActive, isoDate, readActive, readOutbox, totals, weekStart, writeActive } from '@/lib/session';
 
 export default function HomePage() {
   const router = useRouter();
   const { uid, routine, workouts, week, snapshot, avatarUrl, avatarLoading } = useApp();
+  const { data: sk, week: skWeek } = useSkills();
   const [resume, setResume] = useState<Active | null>(null); const [confirmDiscard, setConfirmDiscard] = useState(false);
   useEffect(() => { if (!routine) router.replace('/onboarding'); }, [routine, router]);
   useEffect(() => {          // an unfinished workout: this device first, then (if none) the cloud copy so another device can resume
@@ -33,6 +36,12 @@ export default function HomePage() {
   let next: { day: string; name: string } | null = null;
   for (let i = 1; i <= 7 && !next; i++) { const d = routine[(ti + i) % 7]; if (d.kind === 'workout') next = { day: DAY_NAMES[(ti + i) % 7], name: d.name }; }
   const planned = routine.filter(d => d.kind === 'workout').length;
+  // Skill training is completely separate from physique: its own schedule rows, its own statuses.
+  const sRow = skWeek[todayIso], sTpl = sk.templates.find(t => t.id === (sRow?.templateId ?? (sRow ? null : sk.plan[ti])));
+  const sEx = sTpl ? templateExercises(sk, sTpl) : [], sFinished = sRow && ['completed', 'partial', 'cancelled'].includes(sRow.status);
+  const sName = sRow?.name ?? sTpl?.name ?? null, hasSkills = sk.skills.length > 0 || sk.templates.length > 0;
+  let sNext: { day: string; name: string } | null = null;
+  for (let i = 1; i <= 7 && !sNext; i++) { const t = sk.templates.find(x => x.id === sk.plan[(ti + i) % 7]); if (t) sNext = { day: DAY_NAMES[(ti + i) % 7], name: t.name }; }
   async function discardActive() { clearActive(uid); if (supabase) await clearActiveCloud(supabase).catch(() => {}); setResume(null); setConfirmDiscard(false); }
   return (<Shell>
     <div className="homehead"><Brand /><Link href="/profile" aria-label="Open your profile"><Avatar url={avatarUrl} loading={avatarLoading} size={44} /></Link></div>
@@ -40,7 +49,7 @@ export default function HomePage() {
       <p className="muted">{now.toLocaleDateString('en', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
     {resume && <section className="card sec stack" style={{ borderColor: 'var(--accent-text)' }}>
       <h2>Unfinished workout</h2>
-      <p className="muted">{resume.name} · started {new Date(resume.startedAt).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })} · {totals(resume).setsDone} of {totals(resume).sets} sets done</p>
+      <p className="muted">{resume.system === 'skill' ? 'Skill session: ' : ''}{resume.name} · started {new Date(resume.startedAt).toLocaleTimeString('en', { hour: 'numeric', minute: '2-digit' })} · {totals(resume).setsDone} of {totals(resume).sets} sets done</p>
       {!confirmDiscard ? (<div className="row"><Link className="btn primary grow" href="/train"><Play size={18} strokeWidth={1.5} /> Resume workout</Link><button className="btn grow" onClick={() => setConfirmDiscard(true)}>Discard</button></div>)
         : (<><p className="muted" style={{ fontSize: 13 }}>Discarding deletes this session and nothing is saved.</p><button className="btn danger" onClick={discardActive}>Discard workout</button><button className="btn" onClick={() => setConfirmDiscard(false)}>Keep it</button></>)}
     </section>}
@@ -68,8 +77,25 @@ export default function HomePage() {
       </section>
       <section className="card skill">
         <span className="chip"><Layers size={12} style={{ verticalAlign: -1 }} /> Skill training</span>
-        <h2 style={{ marginTop: 10 }}>No skills yet</h2>
-        <p className="muted" style={{ marginTop: 4 }}>Skill training is independent of your physique routine and arrives in Phase 5.</p>
+        {!hasSkills ? (<>
+          <h2 style={{ marginTop: 10 }}>No skills yet</h2>
+          <p className="muted" style={{ marginTop: 4 }}>Add a skill like Handstand or Planche with your own stages and drills. It stays separate from your physique routine.</p>
+          <Link className="btn" style={{ marginTop: 12, width: '100%' }} href="/skills">Set up skills</Link></>)
+        : sName ? (<>
+          <h2 style={{ marginTop: 10 }}>{sName}</h2>
+          {sTpl && sEx.length > 0 ? (<>
+            <p className="muted" style={{ marginTop: 4 }}>{sEx.length} {sEx.length === 1 ? 'drill' : 'drills'}</p>
+            <p className="muted" style={{ marginTop: 4, fontSize: 13 }}>{sEx.slice(0, 3).map(e => e.name).join(', ')}{sEx.length > 3 ? '…' : ''}</p>
+            {sFinished && <span className={'chip' + (sRow!.status === 'completed' ? '' : ' warn')} style={{ marginTop: 10 }}>{sRow!.status === 'completed' ? 'Completed today' : sRow!.status === 'partial' ? 'Partly completed today' : 'Cancelled today'}</span>}
+            {sRow?.status === 'completed'
+              ? <Link className="btn" style={{ marginTop: 12, width: '100%' }} href={`/train?s=${sTpl.id}`}>Train again</Link>
+              : <Link className="btn primary" style={{ marginTop: 12 }} href={`/train?s=${sTpl.id}&date=${todayIso}`}><Play size={18} strokeWidth={1.5} /> {sFinished ? 'Start again' : 'Start session'}</Link>}</>) : (<>
+            <p className="muted" style={{ marginTop: 4 }}>No drills added yet.</p><span className="chip warn" style={{ marginTop: 10 }}>Setup required</span>
+            <Link className="btn primary" style={{ marginTop: 12 }} href={sTpl ? `/skill-session?id=${sTpl.id}` : '/skills?tab=sessions'}>Set up session</Link></>)}</>)
+        : (<>
+          <h2 style={{ marginTop: 10 }}>No skill session today</h2>
+          <p className="muted" style={{ marginTop: 4 }}>{sNext ? `Next skill session: ${sNext.day}, ${sNext.name}.` : sk.templates.length ? 'Nothing is on your skill schedule.' : 'Create a skill session to schedule it.'}</p>
+          <div className="row" style={{ marginTop: 12 }}>{sk.templates.length > 0 && <Link className="btn grow" href="/skills?tab=sessions">Train anyway</Link>}<Link className="btn grow" href="/skills">Manage skills</Link></div></>)}
       </section>
     </div>
     <div className="sec"><h2 style={{ marginBottom: 8 }}>This week</h2>
@@ -78,10 +104,14 @@ export default function HomePage() {
           const iso = isoDate(addDays(ws, i)), st = week[iso]?.status, isToday = i === ti, past = i < ti;
           const cls = st === 'completed' ? ' ok' : st === 'partial' ? ' partial' : st === 'cancelled' ? ' cancel' : st === 'skipped' ? ' skip' : '';
           const label = st ? { completed: 'completed', partial: 'partly completed', cancelled: 'cancelled', skipped: 'skipped', scheduled: 'planned', in_progress: 'in progress' }[st] : d.kind === 'workout' ? (past ? 'no record' : 'planned') : 'rest day';
-          return (<div key={i} className={'day' + (isToday ? ' today' : '')} aria-current={isToday ? 'date' : undefined} aria-label={`${DAY_NAMES[i]}: ${label}`}>
+          const sr = skWeek[iso], sPlanned = !!sk.templates.find(t => t.id === sk.plan[i]) || !!sr;
+          const sCls = sr?.status === 'completed' ? ' ok' : sr?.status === 'partial' ? ' partial' : sr?.status === 'cancelled' ? ' cancel' : sr?.status === 'skipped' ? ' skip' : '';
+          const sLabel = sr ? { completed: 'completed', partial: 'partly completed', cancelled: 'cancelled', skipped: 'skipped', scheduled: 'planned', in_progress: 'in progress' }[sr.status] : sPlanned ? 'planned' : '';
+          return (<div key={i} className={'day' + (isToday ? ' today' : '')} aria-current={isToday ? 'date' : undefined} aria-label={`${DAY_NAMES[i]}: physique ${label}${sPlanned ? `, skill ${sLabel}` : ''}`}>
             <span>{DAY_NAMES[i].slice(0, 3)}</span>
             <span className={'dot' + cls}>{st === 'completed' || st === 'partial' ? <Check size={16} strokeWidth={2} /> : st === 'cancelled' ? <X size={16} strokeWidth={1.5} /> : st === 'skipped' ? <Ban size={16} strokeWidth={1.5} />
               : d.kind === 'workout' && !(past && !st) ? <Dumbbell size={16} strokeWidth={1.5} /> : <Minus size={16} strokeWidth={1.5} />}</span>
+            <span className={'sdot' + (sPlanned ? ' on' : '') + sCls} aria-hidden="true" />
           </div>);
         })}
       </div></div>

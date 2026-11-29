@@ -5,14 +5,17 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { Exercise, MType, newId } from './workouts';
 
 export type Mode = 'quick' | 'detailed';
+export type System = 'physique' | 'skill';
+// Snapshot of the skill context a drill was trained in. Saved WITH the finished session, so later edits to the skill never change history.
+export type SkillRef = { skillId: string; skillName: string; stageName: string; drillId: string };
 export type SetState = { target: number; actual: number | null; done: boolean; edited: boolean };
-export type ExState = { id: string; name: string; type: MType; rest: number | null; info: string; note: string; skipped: boolean; sets: SetState[] };
+export type ExState = { id: string; name: string; type: MType; rest: number | null; info: string; note: string; skipped: boolean; sets: SetState[]; skill?: SkillRef };
 // Rest: running when endsAt !== null; frozen (paused) when endsAt === null, with `left` ms remaining. held says who froze it.
 export type Rest = { endsAt: number | null; left: number; held: 'session' | 'user' | null; kind: 'set' | 'exercise'; next: number | null; label: string };
 // Hold stopwatch: running when startedAt !== null; accum = ms already counted before the last (re)start.
 export type Hold = { ex: number; set: number; startedAt: number | null; accum: number; alerted: boolean };
 export type Active = {
-  v: 1; clientId: string; workoutId: string | null; scheduledDate: string | null; localDate: string; name: string; mode: Mode;
+  v: 1; system?: System; templateId?: string | null; clientId: string; workoutId: string | null; scheduledDate: string | null; localDate: string; name: string; mode: Mode;
   startedAt: number; pausedAt: number | null; pausedMs: number; cur: number; exercises: ExState[];
   rest: Rest | null; hold: Hold | null; notes: string; updatedAt: number;
 };
@@ -29,11 +32,11 @@ export function fmtClock(ms: number) {
 }
 
 // ---------- building ----------
-export function startActive(exercises: Exercise[], o: { name: string; workoutId: string | null; scheduledDate: string | null; mode: Mode }, now: number): Active {
+export function startActive(exercises: (Exercise & { skill?: SkillRef })[], o: { name: string; workoutId: string | null; scheduledDate: string | null; mode: Mode; system?: System; templateId?: string | null }, now: number): Active {
   return {
-    v: 1, clientId: newId(), workoutId: o.workoutId, scheduledDate: o.scheduledDate, localDate: isoDate(new Date(now)), name: o.name, mode: o.mode,
+    v: 1, system: o.system ?? 'physique', templateId: o.templateId ?? null, clientId: newId(), workoutId: o.workoutId, scheduledDate: o.scheduledDate, localDate: isoDate(new Date(now)), name: o.name, mode: o.mode,
     startedAt: now, pausedAt: null, pausedMs: 0, cur: 0, rest: null, hold: null, notes: '', updatedAt: now,
-    exercises: exercises.map(e => ({ id: newId(), name: e.name, type: e.type, rest: e.rest, info: e.notes, note: '', skipped: false,
+    exercises: exercises.map(e => ({ id: newId(), name: e.name, type: e.type, rest: e.rest, info: e.notes, note: '', skipped: false, skill: e.skill,
       sets: e.sets.map(t => ({ target: t, actual: null, done: false, edited: false })) })),
   };
 }
@@ -140,18 +143,19 @@ export const markHoldAlerted = (a: Active): Active => (a.hold ? { ...a, hold: { 
 // ---------- saving ----------
 export type SessionStatus = 'completed' | 'partial' | 'cancelled';
 export type SessionPayload = {
-  client_id: string; name: string; workout_id: string | null; scheduled_date: string | null; local_date: string;
+  system?: System; template_id?: string | null; client_id: string; name: string; workout_id: string | null; scheduled_date: string | null; local_date: string;
   started_at: string; ended_at: string; active_seconds: number; status: SessionStatus; notes: string;
-  exercises: { position: number; name: string; type: MType; status: 'completed' | 'incomplete' | 'skipped'; rest: number | null; notes: string;
+  exercises: { skill_id?: string; skill_name?: string; stage_name?: string; drill_ref?: string; position: number; name: string; type: MType; status: 'completed' | 'incomplete' | 'skipped'; rest: number | null; notes: string;
     sets: { n: number; target: number; actual: number | null; completed: boolean; edited: boolean }[] }[];
 };
-export type PR = { name: string; type: string; value: number; previous: number };
+export type PR = { skill?: string | null; name: string; type: string; value: number; previous: number };
 export function buildPayload(a: Active, status: SessionStatus, now: number): SessionPayload {
   return {
-    client_id: a.clientId, name: a.name, workout_id: a.workoutId, scheduled_date: a.scheduledDate, local_date: a.localDate,
+    system: a.system ?? 'physique', template_id: a.templateId ?? null, client_id: a.clientId, name: a.name, workout_id: a.workoutId, scheduled_date: a.scheduledDate, local_date: a.localDate,
     started_at: new Date(a.startedAt).toISOString(), ended_at: new Date(now).toISOString(), active_seconds: Math.round(elapsedMs(a, now) / 1000), status, notes: a.notes.trim(),
     exercises: a.exercises.map((e, position) => ({
       position, name: e.name, type: e.type, rest: e.rest, notes: e.note.trim(),
+      ...(e.skill ? { skill_id: e.skill.skillId, skill_name: e.skill.skillName, stage_name: e.skill.stageName, drill_ref: e.skill.drillId } : {}),
       status: exDone(e) ? 'completed' : e.skipped && setsDone(e) === 0 ? 'skipped' : 'incomplete',
       sets: e.sets.map((s, k) => ({ n: k + 1, target: s.target, actual: s.done ? s.actual : null, completed: s.done, edited: s.edited })) })),
   };
@@ -173,18 +177,22 @@ export const readFailed = (uid: string): SessionPayload[] => { const o = rd(`cal
 export const writeFailed = (uid: string, o: SessionPayload[]) => wr(`calix:outbox-failed:${uid}`, o);
 export const readMode = (): Mode => (rd('calix:mode') === 'quick' ? 'quick' : 'detailed');
 export const writeMode = (m: Mode) => wr('calix:mode', m);
-export const clearSessionDeviceData = (uid: string) => ['active', 'outbox', 'outbox-failed', 'prior', 'sched'].forEach(k => { try { localStorage.removeItem(`calix:${k}:${uid}`); } catch {} });
+export const clearSessionDeviceData = (uid: string) => ['active', 'outbox', 'outbox-failed', 'prior', 'sched', 'skills'].forEach(k => { try { localStorage.removeItem(`calix:${k}:${uid}`); } catch {} });
 
 // ---------- previous performance ----------
 export type Prior = { prev: { date: string; sets: number[] } | null; best: number | null };
-export const priorKey = (name: string, type: string) => `${name.trim().toLowerCase()}|${type}`;
-export async function fetchPrior(db: SupabaseClient, uid: string, items: { name: string; type: MType }[]): Promise<Record<string, Prior>> {
+// A drill is identified by its id (so records follow a rename); anything else by skill + name + type. Physique and skill keys never collide.
+export const priorKey = (name: string, type: string, skill = '', drill = '', system: System = 'physique') =>
+  drill ? `d:${drill}|${type}` : `${system}:${skill.trim().toLowerCase()}|${name.trim().toLowerCase()}|${type}`;
+export type PriorItem = { name: string; type: MType; skill?: SkillRef; system?: System };
+export const priorKeyOf = (e: PriorItem) => priorKey(e.name, e.type, e.skill?.skillName, e.skill?.drillId, e.system);
+export async function fetchPrior(db: SupabaseClient, uid: string, items: PriorItem[]): Promise<Record<string, Prior>> {
   const cache: Record<string, Prior> = rd(`calix:prior:${uid}`) ?? {};
   if (items.length === 0) return cache;
   try {
-    const { data, error } = await db.rpc('exercise_prior', { p_items: items.map(i => ({ name: i.name, mtype: i.type })) });
+    const { data, error } = await db.rpc('exercise_prior', { p_items: items.map(i => ({ name: i.name, mtype: i.type, system: i.system ?? 'physique', skill: i.skill?.skillName ?? '', drill: i.skill?.drillId ?? '' })) });
     if (error) throw error;
-    for (const r of data as any[]) cache[priorKey(r.name, r.mtype)] = { prev: r.prev ? { date: r.prev.date, sets: (r.prev.sets ?? []).map(Number) } : null, best: r.best === null ? null : Number(r.best) };
+    for (const r of data as any[]) cache[priorKey(r.name, r.mtype, r.skill ?? '', r.drill ?? '', r.system ?? 'physique')] = { prev: r.prev ? { date: r.prev.date, sets: (r.prev.sets ?? []).map(Number) } : null, best: r.best === null ? null : Number(r.best) };
     wr(`calix:prior:${uid}`, cache);
   } catch { /* offline: use whatever the device last saw */ }
   return cache;
@@ -197,26 +205,26 @@ export async function pushSession(db: SupabaseClient, p: SessionPayload): Promis
   return { duplicate: !!data?.duplicate, prs: (data?.prs ?? []).map((r: any) => ({ ...r, value: Number(r.value), previous: Number(r.previous) })) };
 }
 export async function pushActive(db: SupabaseClient, a: Active) {
-  const { error } = await db.from('active_sessions').upsert({ system: 'physique', state: a, updated_at: new Date().toISOString() }, { onConflict: 'user_id,system' });
+  const { error } = await db.from('active_sessions').upsert({ system: a.system ?? 'physique', state: a, updated_at: new Date().toISOString() }, { onConflict: 'user_id,system' });
   if (error) throw error;
 }
 export async function fetchActive(db: SupabaseClient): Promise<Active | null> {
-  const { data, error } = await db.from('active_sessions').select('state').eq('system', 'physique').maybeSingle();
+  const { data, error } = await db.from('active_sessions').select('state').order('updated_at', { ascending: false }).limit(1).maybeSingle();
   if (error) throw error;
   return data && isActive((data as any).state) ? (data as any).state : null;
 }
 export async function clearActiveCloud(db: SupabaseClient) {
-  const { error } = await db.from('active_sessions').delete().eq('system', 'physique'); if (error) throw error;
+  const { error } = await db.from('active_sessions').delete().in('system', ['physique', 'skill']); if (error) throw error;
 }
 export async function materialize(db: SupabaseClient, today: string) {
   const { error } = await db.rpc('materialize_physique', { p_today: today }); if (error) throw error;
 }
 export type DayStatus = 'scheduled' | 'in_progress' | 'completed' | 'partial' | 'cancelled' | 'skipped';
-export type WeekMap = Record<string, { status: DayStatus; name: string; workoutId: string | null }>;     // keyed by yyyy-mm-dd
-export async function fetchWeek(db: SupabaseClient, from: string, to: string): Promise<WeekMap> {
-  const { data, error } = await db.from('scheduled_sessions').select('session_date,status,name,workout_id').eq('system', 'physique').gte('session_date', from).lte('session_date', to);
+export type WeekMap = Record<string, { status: DayStatus; name: string; workoutId: string | null; templateId?: string | null }>;     // keyed by yyyy-mm-dd
+export async function fetchWeek(db: SupabaseClient, from: string, to: string, system: System = 'physique'): Promise<WeekMap> {
+  const { data, error } = await db.from('scheduled_sessions').select('session_date,status,name,workout_id,skill_template_id').eq('system', system).gte('session_date', from).lte('session_date', to);
   if (error) throw error;
-  const m: WeekMap = {}; for (const r of data as any[]) m[r.session_date] = { status: r.status, name: r.name, workoutId: r.workout_id };
+  const m: WeekMap = {}; for (const r of data as any[]) m[r.session_date] = { status: r.status, name: r.name, workoutId: r.workout_id, templateId: r.skill_template_id };
   return m;
 }
 export type Snapshot = { sessionsThisWeek: number; recentPR: { name: string; value: number; type: string; date: string } | null };

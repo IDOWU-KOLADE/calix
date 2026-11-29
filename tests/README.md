@@ -10,3 +10,6 @@ Added with the profile picture and alert-volume improvements:
 - storage_double.js: TEST DOUBLE for the Storage HTTP API plus a PostgREST proxy on :3200. It applies the real storage.objects policies but is NOT the real Storage service. Its own role needs `grant usage on schema storage` and `select on storage.buckets`.
 - e2e_avatars.py: browser test (mobile, 320 px, desktop): upload and crop, immediate Home update, refresh, logout/login, other device, other user, change, remove, failures, plus the rest and hold alerts inside the real workout screens.
 - alerts_loudness.py: renders the real alertUser() code offline in Chromium and prints peak, average level and length. Usage: bundle old and new lib/alerts.ts with esbuild (--format=iife --global-name=Alerts) and pass both files.
+
+Phase 5 additions: db_skills.sql (skills, history protection, separation, row-level security), e2e_phase5.py (browser test: create skill, stages, drills, skill session, schedule, run it,
+rename/delete everything, confirm history and records are unchanged, physique unaffected). Both e2e scripts read test settings from the environment described above.

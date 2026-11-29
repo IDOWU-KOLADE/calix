@@ -51,6 +51,9 @@ export default function Profile() {
       <p className="muted">Change which days you train. This updates every future week.</p>
       <Link className="btn" href="/onboarding">Edit weekly structure</Link>
       <Link className="btn" href="/workouts">Manage workouts and exercises</Link></div>
+    <div className="sec card stack"><h2>Skills</h2>
+      <p className="muted">Your skills, stages, drills, skill sessions and skill schedule. Separate from your physique routine.</p>
+      <Link className="btn" href="/skills">Manage skills and skill sessions</Link></div>
     {file && <AvatarCropper file={file} onCancel={() => setFile(null)} onSave={save} />}
   </Shell>);
 }

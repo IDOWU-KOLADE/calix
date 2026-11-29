@@ -10,14 +10,14 @@
 - **Louder alerts** (`lib/alerts.ts`): rest = 3 bursts of a two-beep square-wave chirp (1.8 s); hold target = 10 pulses over 5 s, played once. Both run through a limiter at full scale. Measured +21 dB (rest) and +25 dB (hold) against the earlier sine beeps. A web page cannot change the device volume.
 - **Account deletion (Phase 8) must also delete the user's `avatars/<user id>/` files** (Storage objects are not removed by the database cascade).
 
+5. **Skills**: skills with manual stages and drills, skill sessions (drills from any skill), separate skill weekly schedule, skill training on the Phase 4 engine,
+   history snapshots (skill, stage, drill names) that edits and deletions never change, records kept separate from physique.
+
 ## Rules for dated sessions (approved)
 - The weekly routine is a permanent recurring template. It is never recreated.
 - Dated sessions are created lazily, only up to today. Future days stay "virtual", so routine edits change all future days but never an existing record.
 - Past completed sessions are immutable. Past unfinished days become Skipped automatically. Rest days never create a row and are never missed.
 - An unscheduled workout (for example on a rest day) never changes the routine.
-
-## Phase 5: Skills
-Skill setup, stages, drills, skill session templates, skill weekly schedule, skill execution reusing the Phase 4 engine. Skill and Physique stay independent.
 
 ## Phase 6: Schedule (original rescheduling logic, must be preserved)
 - Weekly view and agenda; scheduled-session instances; missed days suggest or become Skipped.
@@ -41,7 +41,7 @@ History with limited editing and PR recalculation, consistency (defined with the
 |---|---|
 | Supabase authentication and PostgreSQL | Done (Phase 2) |
 | User profiles, workout plans, weekly templates | Done (Phases 2 and 3) |
-| Exercise records and completed sessions | Done (Phase 4) |
+| Exercise records and completed sessions | Done (Phase 4 physique, Phase 5 skill) |
 | Secure database policies (RLS, composite foreign keys, explicit grants) | Done; every new table or function repeats the pattern |
 | Offline workout logging with later synchronization | Done for finished workouts (Phase 4). Offline cold start of the app itself needs the service worker (Phase 8) |
 | Cloud synchronization | Done for routine, workouts, sessions. Active-session copy is best effort |
