@@ -13,3 +13,9 @@ Added with the profile picture and alert-volume improvements:
 
 Phase 5 additions: db_skills.sql (skills, history protection, separation, row-level security), e2e_phase5.py (browser test: create skill, stages, drills, skill session, schedule, run it,
 rename/delete everything, confirm history and records are unchanged, physique unaffected). Both e2e scripts read test settings from the environment described above.
+
+Phase 6 additions:
+- db_schedule6.sql: schedule rules in real Postgres (one-time move, reschedule a missed session to today, swap, refusals: finished / past day / other week / lost or duplicated session / workout in progress, skill independence, a day arriving turns an override into a normal session without re-creating the moved-away one, "update my routine" leaves no overrides, deleting a workout removes only its future overrides, other users and signed-out blocked, no SECURITY DEFINER). Needs migrations 001, 003-007.
+- schedule_logic.test.ts: the planner (move, swap, shift ripple, suggestions) incl. 400 random weeks proving no plan ever loses, duplicates or mis-places a session. Run with `npx tsx tests/schedule_logic.test.ts`.
+- e2e_phase6.py: browser test with a CONTROLLED CLOCK (Playwright context.clock.install) so "today" is Wed 2026-12-09: week and agenda, missed-session suggestion, move, swap, shift, update-routine, past weeks, workout in progress lock, other user, 320 px, desktop, day arrives (Friday), offline message.
+- Test-environment lessons: stop PostgREST and the storage double BEFORE dropping/rebuilding the database (open connections make the drop fail silently and tests then run on old data); pass SQL to psql via stdin, not shell quotes; dates must be fixed-format (some locales print "9 Wed").

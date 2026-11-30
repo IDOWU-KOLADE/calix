@@ -1,6 +1,6 @@
 import Shell from '@/components/Shell';
 const INFO: Record<string, [string, string]> = {
-  schedule: ['Schedule', 'Phase 6'], progress: ['Progress', 'Phase 7'], history: ['History', 'Phase 7'],
+  progress: ['Progress', 'Phase 7'], history: ['History', 'Phase 7'],
 };
 export const dynamicParams = false;
 export function generateStaticParams() { return Object.keys(INFO).map(section => ({ section })); }

@@ -48,3 +48,15 @@ History with limited editing and PR recalculation, consistency (defined with the
 | Temporary schedule changes | Phase 6 |
 | Notification preferences and push subscriptions | Tables exist; UI, Web Push and scheduled sending in Phase 8 |
 | Service worker | Phase 8 |
+
+
+## Phase 6: Schedule (built)
+Week and Agenda views for Physique and Skill together; tap a session for actions. Everything below changes ONE Monday-to-Sunday week only, never the weekly routine, unless the user chooses "Update my routine too".
+- **Move** a session to a free day (a day with no session). **Swap** two sessions. **Insert and shift later sessions** (a ripple: each session in the way moves one day later until a free day absorbs it; refused if it would run past Sunday, so nothing is ever dropped). Every change shows a before/after review and needs an explicit Confirm.
+- **Missed session** (Skipped, still inside the current week): the app suggests the earliest free day from today on; the user approves, picks another day, or leaves it Skipped. No carry-over to another week.
+- **Rules (also enforced by the database, `apply_schedule_changes`)**: same Monday-Sunday week only; never onto a day that has passed (so a swap that would put a session on a past day is refused: use Move to a free day or Insert and shift); completed, partly done and cancelled sessions are never moved; a day with a workout in progress is locked; the set of sessions before and after must be identical (nothing lost or duplicated). Skill and Physique are independent.
+- **Where one-time changes live**: `schedule_overrides` (rest = "this date has no session", session = "this session is here", with `moved_from`). Dated sessions are still created lazily up to today (approved rule); an override becomes a normal dated session on its day, remembering `rescheduled_from` (for Phase 7 consistency: a moved session is a rescheduled one). `schedule_state.materialized_through` (= yesterday) stops a moved-away session being re-created from the routine; today is always re-checked.
+- **Update my routine too** is offered only for a plain move or swap (two days): the database swaps those two weekdays in `weekly_plan` / `skill_weekly_plan` in the same transaction and removes overrides that now duplicate the routine.
+- **Home** reads the effective week (`ScheduleProvider`, RPC `schedule_week`) so a moved session shows on its new day and not the old one; if the server can't answer (offline, or 007 not run yet) Home falls back to the weekly routine.
+- Rescheduling needs a connection (it is not queued offline). Past weeks are read-only.
+- Open for Phase 7: History and consistency should count a session with `rescheduled_from` as "Rescheduled"; a Skipped session that was moved away no longer exists as a row (it is represented by the moved session).
