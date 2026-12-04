@@ -113,3 +113,5 @@ details summary{min-height:44px;display:flex;align-items:center}
 .seg2{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--surface2);padding:4px;border-radius:12px}
 .seg2 button{height:40px;border-radius:9px;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:600;cursor:pointer}
 .seg2 button[aria-pressed=true]{background:var(--surface);color:var(--text);border:1px solid var(--border)}
+
+.vol{height:44px;min-width:0;accent-color:var(--accent-text)}.vol:disabled{opacity:.4}

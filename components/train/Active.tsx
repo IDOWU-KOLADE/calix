@@ -4,7 +4,7 @@ import { Check, ChevronLeft, ChevronRight, Flag, List, Minus, Pause, Pencil, Pla
 import { Active, Prior, Rests, SessionStatus, addRest, allDone, completeSet, editSet, elapsedMs, endRest, exStatus, firstOpenSet, fmtClock, goTo, holdMs, pauseRest, pauseSession,
   quickToggle, restLeft, resumeRest, resumeSession, setExNote, skipExercise, startHold, totals, undoSet } from '@/lib/session';
 import { unitOf } from '@/lib/workouts';
-import { AlertPrefs, readAlertPrefs, unlockAudio, writeAlertPrefs } from '@/lib/alerts';
+import { AlertPrefs, DEFAULT_PREFS, readAlertPrefs, unlockAudio, writeAlertPrefs } from '@/lib/alerts';
 import { priorText } from './Prepare';
 
 type Apply = (f: (a: Active) => Active) => void;
@@ -26,12 +26,12 @@ export default function ActiveWorkout({ a, apply, now, defaults, prior, onFinish
   const [draft, setDraft] = useState<Record<string, number>>({});
   const [manual, setManual] = useState<Record<string, boolean>>({});
   const [confirm, setConfirm] = useState<null | 'cancel' | 'discard'>(null);
-  const [prefs, setPrefs] = useState<AlertPrefs>({ sound: true, vibrate: true });
+  const [prefs, setPrefs] = useState<AlertPrefs>(DEFAULT_PREFS);
   const [msg, setMsg] = useState('');
   useEffect(() => setPrefs(readAlertPrefs()), []);
   const e = a.exercises[a.cur], paused = a.pausedAt !== null, t = totals(a);
   const step = e.type === 'hold_time' ? 5 : 1, u = unitOf(e.type), cs = firstOpenSet(e);
-  const toggleSound = () => { const p = { ...prefs, sound: !prefs.sound, vibrate: !prefs.sound }; setPrefs(p); writeAlertPrefs(p); unlockAudio(); };
+  const toggleSound = () => { const cur = readAlertPrefs(), p = { ...cur, sound: !cur.sound, vibrate: !cur.sound }; setPrefs(p); writeAlertPrefs(p); unlockAudio(); };
   const dk = (k: number) => `${a.cur}-${k}`;
   const done = (k: number, v: number | null) => { unlockAudio(); setMsg(''); apply(x => completeSet(x, a.cur, k, v, defaults, Date.now())); };
   const h = a.hold, holdHere = h && h.ex === a.cur ? h : null;

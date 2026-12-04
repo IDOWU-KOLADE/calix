@@ -60,3 +60,11 @@ Week and Agenda views for Physique and Skill together; tap a session for actions
 - **Home** reads the effective week (`ScheduleProvider`, RPC `schedule_week`) so a moved session shows on its new day and not the old one; if the server can't answer (offline, or 007 not run yet) Home falls back to the weekly routine.
 - Rescheduling needs a connection (it is not queued offline). Past weeks are read-only.
 - Open for Phase 7: History and consistency should count a session with `rescheduled_from` as "Rescheduled"; a Skipped session that was moved away no longer exists as a row (it is represented by the moved session).
+
+
+## Phase 7, slice 1: Audio Settings (done)
+Profile -> Audio: mute, master volume, rest alert volume, hold alert volume, Test buttons (hold has Stop), vibration on/off, reset.
+- Effective gain = master x per-alert, slider mapped in decibels (1% = -39.6 dB ... 100% = 0 dB), applied before the limiter in lib/alerts.ts. 100% = the Phase 4 approved loudness (default); sliders only reduce it.
+- Mute is the existing `sound` flag in calix:alerts (shared with the workout screen button). Vibration is separate in Profile.
+- Stored on the device (calix:alerts, so alerts work offline) and in the account inside profiles.sound_prefs under the key "audio". NO migration needed.
+- Still to do in Phase 7: History, Progress, Journal, Body measurements (migration 008).

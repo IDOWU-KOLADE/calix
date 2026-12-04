@@ -19,3 +19,8 @@ Phase 6 additions:
 - schedule_logic.test.ts: the planner (move, swap, shift ripple, suggestions) incl. 400 random weeks proving no plan ever loses, duplicates or mis-places a session. Run with `npx tsx tests/schedule_logic.test.ts`.
 - e2e_phase6.py: browser test with a CONTROLLED CLOCK (Playwright context.clock.install) so "today" is Wed 2026-12-09: week and agenda, missed-session suggestion, move, swap, shift, update-routine, past weeks, workout in progress lock, other user, 320 px, desktop, day arrives (Friday), offline message.
 - Test-environment lessons: stop PostgREST and the storage double BEFORE dropping/rebuilding the database (open connections make the drop fail silently and tests then run on old data); pass SQL to psql via stdin, not shell quotes; dates must be fixed-format (some locales print "9 Wed").
+
+
+## Audio settings (Phase 7 slice 1)
+- `npx tsx tests/audio_logic.test.ts`: gain mapping, defaults, mute, legacy data (no browser).
+- `python3 tests/audio_settings.py old.js new.js`: renders the real lib/alerts.ts offline in Chromium at several settings (old = Phase 6 alerts.ts, bundled with esbuild `--bundle --format=iife --global-name=Alerts`).

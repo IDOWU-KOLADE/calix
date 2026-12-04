@@ -4,6 +4,7 @@ import Link from 'next/link';
 import Shell from '@/components/Shell';
 import Avatar from '@/components/Avatar';
 import AvatarCropper from '@/components/AvatarCropper';
+import AudioSettings from '@/components/AudioSettings';
 import { Theme } from '@/lib/routine';
 import { useApp } from '@/components/AppProvider';
 const MAX_BYTES = 25 * 1024 * 1024;   // phone photos are big; they are resized to ~50 KB before upload
@@ -47,6 +48,7 @@ export default function Profile() {
         {(['dark', 'light', 'system'] as Theme[]).map(t => (
           <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)}>{t[0].toUpperCase() + t.slice(1)}</button>))}
       </div></div>
+    <AudioSettings />
     <div className="sec card stack"><h2>Weekly routine</h2>
       <p className="muted">Change which days you train. This updates every future week.</p>
       <Link className="btn" href="/onboarding">Edit weekly structure</Link>

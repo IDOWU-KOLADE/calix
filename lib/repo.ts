@@ -28,3 +28,18 @@ export async function saveTheme(db: SupabaseClient, uid: string, theme: Theme) {
   const { error } = await db.from('profiles').update({ theme }).eq('id', uid);
   if (error) throw error;
 }
+
+// Audio settings live inside the existing profiles.sound_prefs jsonb under the key "audio" (no migration needed; legacy keys are kept).
+// fetchAudio: undefined = could not read (leave the device copy alone), null = nothing saved in the account yet.
+export async function fetchAudio(db: SupabaseClient, uid: string): Promise<unknown | null | undefined> {
+  const r = await db.from('profiles').select('sound_prefs').eq('id', uid).maybeSingle();
+  if (r.error || !r.data) return undefined;
+  const a = (r.data as any).sound_prefs?.audio; return a && typeof a === 'object' ? a : null;
+}
+export async function saveAudio(db: SupabaseClient, uid: string, audio: unknown) {
+  const cur = await db.from('profiles').select('sound_prefs').eq('id', uid).maybeSingle();
+  if (cur.error) throw cur.error;
+  const base = (cur.data as any)?.sound_prefs; const merged = { ...(base && typeof base === 'object' ? base : {}), audio };
+  const { error } = await db.from('profiles').update({ sound_prefs: merged }).eq('id', uid);
+  if (error) throw error;
+}

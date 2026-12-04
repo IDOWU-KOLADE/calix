@@ -3,7 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { Session } from '@supabase/supabase-js';
 import { supabase, configured } from '@/lib/supabase';
 import { WeeklyRoutine, Theme, applyTheme, readCache, writeCache, clearCache, readLegacy, clearLegacy } from '@/lib/routine';
-import { fetchRoutine, pushRoutine, fetchProfile, saveTheme } from '@/lib/repo';
+import { fetchRoutine, pushRoutine, fetchProfile, saveTheme, fetchAudio, saveAudio } from '@/lib/repo';
+import { readAlertPrefs, writeAlertPrefs, cleanPrefs, onAlertPrefsChange, DEFAULT_PREFS } from '@/lib/alerts';
 import { Workout, WkCache, fetchWorkouts, pushWorkout, removeWorkout, readWk, writeWk, clearWk, isNetworkError } from '@/lib/workouts';
 import { SessionPayload, PR, WeekMap, Snapshot, isoDate, weekStart, addDays, materialize, fetchWeek, fetchSnapshot, pushSession, readOutbox, writeOutbox, readFailed, writeFailed, readSched, writeSched, readActive, clearSessionDeviceData } from '@/lib/session';
 import { readAvatar, writeAvatar, clearAvatar, fetchAvatarPath, uploadAvatar, downloadAvatar, deleteAvatarObject, setAvatarPath, blobToDataUrl, friendlyStorageError } from '@/lib/avatar';
@@ -107,7 +108,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         else if (readLegacy() && !localStorage.getItem('calix:legacy-dismissed:' + uid)) setLegacy(readLegacy());
         if (prof) { setThemeState(prof.theme); applyTheme(prof.theme); }
         setStatus('ready');
-        void syncAvatar(db, uid);
+        void syncAvatar(db, uid); void syncAudio(db, uid);
       } catch (e) {
         if (dead) return;
         if (c || wc) { if (c) setRoutine(c.routine); setSync('pending'); setStatus('ready'); }   // offline: open from the device cache
@@ -116,6 +117,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     })();
     return () => { dead = true; };
   }, [uid, reload]);
+
+  // Audio settings: the device copy (calix:alerts) is what alerts read, so they work offline. The account copy follows you across devices.
+  // A change made while offline stays marked "dirty" and is pushed later instead of being overwritten by the account copy.
+  const dirtyKey = (u: string) => `calix:audio-dirty:${u}`;
+  async function pushAudio(db: typeof supabase & object, u: string) {
+    try { await saveAudio(db, u, readAlertPrefs()); localStorage.removeItem(dirtyKey(u)); } catch { /* stays dirty, retried on next change or login */ }
+  }
+  async function syncAudio(db: typeof supabase & object, u: string) {
+    try {
+      const cloud = await fetchAudio(db, u); if (cloud === undefined || uidRef.current !== u) return;
+      if (localStorage.getItem(dirtyKey(u))) { await pushAudio(db, u); return; }
+      if (cloud) { writeAlertPrefs(cleanPrefs(cloud), true); return; }
+      if (JSON.stringify(readAlertPrefs()) !== JSON.stringify(DEFAULT_PREFS)) await pushAudio(db, u);   // keep a device-only setting from before accounts synced it
+    } catch {}
+  }
+  useEffect(() => {
+    if (!supabase || !uid) return; const db = supabase, u = uid; let t: ReturnType<typeof setTimeout> | undefined;
+    const off = onAlertPrefsChange(() => { try { localStorage.setItem(dirtyKey(u), '1'); } catch {} clearTimeout(t); t = setTimeout(() => { void pushAudio(db, u); }, 700); });
+    return () => { off(); clearTimeout(t); };
+  }, [uid]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveRoutine = useCallback(async (r: WeeklyRoutine) => {
     if (!supabase || !uid) return 'pending' as const;

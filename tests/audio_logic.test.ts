@@ -1,0 +1,22 @@
+// Unit tests for the Audio Settings maths. Run: npx tsx tests/audio_logic.test.ts   (no browser needed)
+import { volumeToGain, effectiveGain, cleanPrefs, DEFAULT_PREFS } from '../lib/alerts';
+let fail = 0; const ok = (c: boolean, m: string) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
+const db = (g: number) => 20 * Math.log10(g);
+ok(volumeToGain(0) === 0, '0% is silent');
+ok(Math.abs(volumeToGain(100) - 1) < 1e-9, '100% is exactly the approved level (gain 1)');
+ok(Math.abs(db(volumeToGain(1)) + 39.6) < 0.01 && Math.abs(db(volumeToGain(50)) + 20) < 0.01, 'slider is even in decibels (1% = -39.6 dB, 50% = -20 dB, 100% = 0 dB)');
+let mono = true; for (let i = 1; i <= 100; i++) if (volumeToGain(i) <= volumeToGain(i - 1)) mono = false; ok(mono, 'gain strictly increases with the slider');
+ok(volumeToGain(250) === 1 && volumeToGain(-5) === 0, 'out-of-range positions are clamped');
+ok(effectiveGain(DEFAULT_PREFS, 'rest') === 1 && effectiveGain(DEFAULT_PREFS, 'hold') === 1, 'defaults give today\'s loudness for both alerts');
+const half = { ...DEFAULT_PREFS, master: 50 };
+ok(Math.abs(effectiveGain(half, 'rest') - volumeToGain(50)) < 1e-9 && Math.abs(effectiveGain(half, 'hold') - volumeToGain(50)) < 1e-9, 'master scales both alerts');
+const sep = { ...DEFAULT_PREFS, rest: 30, hold: 90 };
+ok(effectiveGain(sep, 'rest') < effectiveGain(sep, 'hold') && effectiveGain(sep, 'hold') > 0.5, 'rest and hold volumes are independent');
+ok(effectiveGain({ ...DEFAULT_PREFS, sound: false }, 'rest') === 0 && effectiveGain({ ...DEFAULT_PREFS, sound: false }, 'hold') === 0, 'mute forces silence');
+ok(effectiveGain({ ...DEFAULT_PREFS, master: 0 }, 'hold') === 0, 'master at 0 silences everything');
+const legacy = cleanPrefs({ sound: false, vibrate: true });
+ok(legacy.sound === false && legacy.master === 100 && legacy.rest === 100 && legacy.hold === 100, 'old { sound, vibrate } device data keeps its mute and gets default volumes');
+const junk = cleanPrefs({ master: 'x', rest: 500, hold: -3, sound: 1 });
+ok(junk.master === 100 && junk.rest === 100 && junk.hold === 0 && junk.sound === true, 'junk values fall back to safe values');
+ok(JSON.stringify(cleanPrefs(null)) === JSON.stringify(DEFAULT_PREFS) && JSON.stringify(cleanPrefs({})) === JSON.stringify(DEFAULT_PREFS), 'empty / missing data gives the defaults (new users)');
+console.log(fail ? `${fail} FAILED` : 'ALL PASSED'); process.exit(fail ? 1 : 0);
