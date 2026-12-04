@@ -24,3 +24,9 @@ Phase 6 additions:
 ## Audio settings (Phase 7 slice 1)
 - `npx tsx tests/audio_logic.test.ts`: gain mapping, defaults, mute, legacy data (no browser).
 - `python3 tests/audio_settings.py old.js new.js`: renders the real lib/alerts.ts offline in Chromium at several settings (old = Phase 6 alerts.ts, bundled with esbuild `--bundle --format=iife --global-name=Alerts`).
+
+
+## Phase 7 (History, Progress, Journal, Body)
+- `npx tsx tests/stats.test.ts`: consistency, subjects, units, milestone suggestions.
+- `tests/db_phase7.sql`: migration 008 (correct_session, recompute, trail, isolation, signed-out). Run with the same harness as the other db_*.sql tests. Written without PostgreSQL available: run it before trusting 008 beyond reading.
+- `tests/e2e_phase7/`: browser test of the real History and Progress code against an in-memory fake Supabase client (build.cjs bundles it; run.py drives Chromium). It tests the UI and data flow, not the SQL. Paths inside are the sandbox paths: adjust them.

@@ -8,12 +8,15 @@ import { readAlertPrefs, writeAlertPrefs, cleanPrefs, onAlertPrefsChange, DEFAUL
 import { Workout, WkCache, fetchWorkouts, pushWorkout, removeWorkout, readWk, writeWk, clearWk, isNetworkError } from '@/lib/workouts';
 import { SessionPayload, PR, WeekMap, Snapshot, isoDate, weekStart, addDays, materialize, fetchWeek, fetchSnapshot, pushSession, readOutbox, writeOutbox, readFailed, writeFailed, readSched, writeSched, readActive, clearSessionDeviceData } from '@/lib/session';
 import { readAvatar, writeAvatar, clearAvatar, fetchAvatarPath, uploadAvatar, downloadAvatar, deleteAvatarObject, setAvatarPath, blobToDataUrl, friendlyStorageError } from '@/lib/avatar';
+import { Units } from '@/lib/stats';
+import { readUnits, writeUnits, fetchUnits, saveUnits, clearTableCaches } from '@/lib/tables';
+import { clearTrainCache } from '@/lib/training';
 import AuthScreen from './AuthScreen';
 import { Brand } from './Shell';
 
 type Status = 'loading' | 'unconfigured' | 'signedOut' | 'recovery' | 'loadingData' | 'ready' | 'error';
 type SaveResult = { ok: boolean; sync: 'synced' | 'pending'; error?: string };
-type Ctx = { avatarUrl: string | null; avatarLoading: boolean; saveAvatar: (b: Blob) => Promise<void>; removeAvatar: () => Promise<void>; uid: string; week: WeekMap; snapshot: Snapshot | null; refreshWeek: () => Promise<void>; saveSession: (p: SessionPayload) => Promise<{ sync: 'synced' | 'pending'; prs: PR[] }>;
+type Ctx = { units: Units; setUnits: (u: Units) => void; avatarUrl: string | null; avatarLoading: boolean; saveAvatar: (b: Blob) => Promise<void>; removeAvatar: () => Promise<void>; uid: string; week: WeekMap; snapshot: Snapshot | null; refreshWeek: () => Promise<void>; saveSession: (p: SessionPayload) => Promise<{ sync: 'synced' | 'pending'; prs: PR[] }>;
   workouts: Workout[]; defaults: { set: number; exercise: number }; syncIssue: string;
   saveWorkout: (w: Workout) => Promise<SaveResult>; deleteWorkout: (id: string) => Promise<SaveResult>;
   email: string; routine: WeeklyRoutine | null; sync: 'synced' | 'pending'; theme: Theme;
@@ -30,6 +33,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [legacy, setLegacy] = useState<WeeklyRoutine | null>(null);
   const [sync, setSync] = useState<'synced' | 'pending'>('synced');
   const [theme, setThemeState] = useState<Theme>('dark');
+  const [units, setUnitsState] = useState<Units>('metric');
   const [err, setErr] = useState(''); const [reload, setReload] = useState(0);
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [wkPending, setWkPending] = useState(false);
@@ -108,7 +112,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         else if (readLegacy() && !localStorage.getItem('calix:legacy-dismissed:' + uid)) setLegacy(readLegacy());
         if (prof) { setThemeState(prof.theme); applyTheme(prof.theme); }
         setStatus('ready');
-        void syncAvatar(db, uid); void syncAudio(db, uid);
+        void syncAvatar(db, uid); void syncAudio(db, uid); void syncUnits(db, uid);
       } catch (e) {
         if (dead) return;
         if (c || wc) { if (c) setRoutine(c.routine); setSync('pending'); setStatus('ready'); }   // offline: open from the device cache
@@ -137,6 +141,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const off = onAlertPrefsChange(() => { try { localStorage.setItem(dirtyKey(u), '1'); } catch {} clearTimeout(t); t = setTimeout(() => { void pushAudio(db, u); }, 700); });
     return () => { off(); clearTimeout(t); };
   }, [uid]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Units (metric/imperial) display preference: account copy in profiles.unit_system, device copy for offline.
+  async function syncUnits(db: typeof supabase & object, u: string) { try { const v = await fetchUnits(db, u); if (v && uidRef.current === u) { setUnitsState(v); writeUnits(v); } } catch {} }
+  const setUnits = (v: Units) => { setUnitsState(v); writeUnits(v); if (supabase && uid) saveUnits(supabase, uid, v).catch(() => {}); };
+  useEffect(() => { setUnitsState(readUnits()); }, []);
 
   const saveRoutine = useCallback(async (r: WeeklyRoutine) => {
     if (!supabase || !uid) return 'pending' as const;
@@ -216,7 +225,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (old) void deleteAvatarObject(supabase, old).catch(() => {});
   };
   const setTheme = (t: Theme) => { setThemeState(t); applyTheme(t); if (supabase && uid) saveTheme(supabase, uid, t).catch(() => {}); };
-  const signOut = async () => { if (uid) clearAvatar(uid); if (uid && !readCache(uid)?.pending && !wk.current.pending.length && !wk.current.deleted.length && !readOutbox(uid).length && !readFailed(uid).length && !readActive(uid)) { clearCache(uid); clearWk(uid); clearSessionDeviceData(uid); } await supabase?.auth.signOut(); };
+  const signOut = async () => { if (uid) { clearAvatar(uid); clearTrainCache(uid); clearTableCaches(uid); } if (uid && !readCache(uid)?.pending && !wk.current.pending.length && !wk.current.deleted.length && !readOutbox(uid).length && !readFailed(uid).length && !readActive(uid)) { clearCache(uid); clearWk(uid); clearSessionDeviceData(uid); } await supabase?.auth.signOut(); };
 
   async function importLegacy() {
     if (!legacy) return; const r = legacy;
@@ -237,5 +246,5 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     {err && <p role="alert" style={{ color: '#E5584F' }}>{err}</p>}
     <button className="btn primary" onClick={importLegacy}>Import routine</button>
     <button className="btn" onClick={() => { localStorage.setItem('calix:legacy-dismissed:' + uid, '1'); setLegacy(null); }}>Start fresh</button></div>);
-  return <C.Provider value={{ avatarUrl, avatarLoading, saveAvatar, removeAvatar, uid: uid ?? '', week, snapshot, refreshWeek, saveSession, workouts, defaults, syncIssue, saveWorkout, deleteWorkout, email: session?.user.email ?? '', routine, sync: sync === 'pending' || wkPending || outboxN > 0 ? 'pending' : 'synced', theme, saveRoutine, retrySync, setTheme, signOut }}>{children}</C.Provider>;
+  return <C.Provider value={{ units, setUnits, avatarUrl, avatarLoading, saveAvatar, removeAvatar, uid: uid ?? '', week, snapshot, refreshWeek, saveSession, workouts, defaults, syncIssue, saveWorkout, deleteWorkout, email: session?.user.email ?? '', routine, sync: sync === 'pending' || wkPending || outboxN > 0 ? 'pending' : 'synced', theme, saveRoutine, retrySync, setTheme, signOut }}>{children}</C.Provider>;
 }

@@ -9,7 +9,7 @@ import { Theme } from '@/lib/routine';
 import { useApp } from '@/components/AppProvider';
 const MAX_BYTES = 25 * 1024 * 1024;   // phone photos are big; they are resized to ~50 KB before upload
 export default function Profile() {
-  const { email, theme, setTheme, sync, retrySync, signOut, syncIssue, avatarUrl, avatarLoading, saveAvatar, removeAvatar } = useApp();
+  const { units, setUnits, email, theme, setTheme, sync, retrySync, signOut, syncIssue, avatarUrl, avatarLoading, saveAvatar, removeAvatar } = useApp();
   const pick = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState(''); const [error, setError] = useState(''); const [confirmRemove, setConfirmRemove] = useState(false); const [busy, setBusy] = useState(false);
@@ -49,6 +49,7 @@ export default function Profile() {
           <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)}>{t[0].toUpperCase() + t.slice(1)}</button>))}
       </div></div>
     <AudioSettings />
+    <div className="sec card stack"><h2>Units</h2><div className="seg2" role="group" aria-label="Units">{(['metric', 'imperial'] as const).map(x => <button key={x} aria-pressed={units === x} onClick={() => setUnits(x)}>{x === 'metric' ? 'Metric (kg, cm)' : 'Imperial (lb, in)'}</button>)}</div><p className="muted" style={{ fontSize: 13 }}>Used for body measurements. Values are always stored in kg and cm.</p></div>
     <div className="sec card stack"><h2>Weekly routine</h2>
       <p className="muted">Change which days you train. This updates every future week.</p>
       <Link className="btn" href="/onboarding">Edit weekly structure</Link>

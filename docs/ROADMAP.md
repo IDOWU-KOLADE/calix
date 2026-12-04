@@ -68,3 +68,13 @@ Profile -> Audio: mute, master volume, rest alert volume, hold alert volume, Tes
 - Mute is the existing `sound` flag in calix:alerts (shared with the workout screen button). Vibration is separate in Profile.
 - Stored on the device (calix:alerts, so alerts work offline) and in the account inside profiles.sound_prefs under the key "audio". NO migration needed.
 - Still to do in Phase 7: History, Progress, Journal, Body measurements (migration 008).
+
+
+## Phase 7, remaining parts (done): History, Progress, Journal, Body measurements
+- Migration 008: indexes; session_corrections (append-only trail with the ORIGINAL values); recompute_subject_records; correct_session (atomic limited editing: values, done marks, notes only).
+- History: Timeline and Calendar, filters (date range, type, skill, exercise, status incl. Skipped and Rescheduled), summary then full breakdown, limited editing with correction history. Quick-mode sets may be given numbers when correcting.
+- Progress: Overview, Physique, Skills, Records and Milestones (manual add, suggestions the user decides, manual record correction), Consistency, Journal, Body (metric or imperial).
+- Consistency = completed / planned, rest days excluded. Planned = due sessions (completed, partial, cancelled, skipped). Today's waiting session and future days are "Upcoming". Partial, cancelled, skipped are not completed. A moved session counts once, where it ended up. Needs at least 3 planned for a percentage. No streaks.
+- Units: profiles.unit_system (Profile and Body). Stored metric (kg, cm).
+- Charts: inline SVG (components/Chart.tsx). No library added.
+- Removed: app/[section] placeholder.
