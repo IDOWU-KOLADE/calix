@@ -9,6 +9,8 @@ export default function Onboarding() {
   const router = useRouter();
   const { routine, saveRoutine } = useApp();
   const [saving, setSaving] = useState(false);
+  const [first] = useState(() => !routine);                    // first time here: short introduction (skippable) before the compulsory weekly structure
+  const [step, setStep] = useState(first ? 0 : 3);
   const [rows, setRows] = useState<Row[]>(() => routine
     ? routine.map(d => d.kind === 'rest' ? { name: '', rest: true } : { name: d.name, rest: false })
     : Array.from({ length: 7 }, () => ({ name: '', rest: false })));
@@ -18,7 +20,25 @@ export default function Onboarding() {
   const valid = complete && trainingDays > 0;
   async function save() {
     const r: WeeklyRoutine = rows.map(x => x.rest ? { kind: 'rest' } : { kind: 'workout', name: x.name.trim() });
-    setSaving(true); await saveRoutine(r); router.push('/');   // saved on this device immediately; syncs in the background if offline
+    setSaving(true); await saveRoutine(r); router.push(first ? '/setup' : '/');   // saved on this device immediately; syncs in the background if offline
+  }
+  if (step < 3) {
+    const slides = [
+      { t: 'Your training, your rules', b: 'CALIX does not tell you what to train. You build your own routine, exercises and targets, and CALIX keeps the structure, the timers and the records.' },
+      { t: 'Physique and Skill, side by side', b: 'Strength work and skill work (handstand, planche, front lever…) run as two separate tracks with their own schedules and records. Finishing one never counts as finishing the other.' },
+      { t: 'Honest numbers, saved safely', b: 'Everything you see comes from what you actually logged. No streak tricks. Workouts are saved on your device first and sync to your account, so a bad connection never loses one.' }];
+    const sl = slides[step];
+    return (<main className="shell" style={{ paddingBottom: 32 }}>
+      <Brand />
+      <div className="sec card stack" style={{ marginTop: 32 }}>
+        <div className="dots" aria-label={`Step ${step + 1} of 3`}>{[0, 1, 2].map(i => <i key={i} className={i === step ? 'on' : ''} />)}</div>
+        <h1>{sl.t}</h1><p className="muted">{sl.b}</p>
+      </div>
+      <button className="btn primary" style={{ marginTop: 20 }} onClick={() => setStep(step + 1)}>{step === 2 ? 'Set up my week' : 'Next'}</button>
+      <div className="row" style={{ marginTop: 8, justifyContent: 'space-between' }}>
+        <button className="link" disabled={step === 0} style={{ visibility: step === 0 ? 'hidden' : 'visible' }} onClick={() => setStep(step - 1)}>Back</button>
+        <button className="link" onClick={() => setStep(3)}>Skip introduction</button></div>
+    </main>);
   }
   return (<main className="shell" style={{ paddingBottom: 32 }}>
     <Brand />

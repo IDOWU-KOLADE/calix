@@ -2,13 +2,16 @@
 // the wake lock below keeps the screen on during a workout so alerts can play.
 // Preferences. sound=false means MUTED (the Active screen button and Profile -> Audio settings share this one flag).
 // Volumes are slider positions 0..100. Effective gain = master x per-alert, mapped to decibels (see volumeToGain). Defaults = today's approved loudness.
-export type AlertPrefs = { sound: boolean; vibrate: boolean; master: number; rest: number; hold: number };
-export const DEFAULT_PREFS: AlertPrefs = { sound: true, vibrate: true, master: 100, rest: 100, hold: 100 };
+// Phase 8: one system for all workout sounds. sound = the global mute (false = muted). restSound / holdSound / doneSound switch each sound on or off on its own.
+export type AlertPrefs = { sound: boolean; vibrate: boolean; master: number; rest: number; hold: number; done: number; restSound: boolean; holdSound: boolean; doneSound: boolean };
+export const DEFAULT_PREFS: AlertPrefs = { sound: true, vibrate: true, master: 100, rest: 100, hold: 100, done: 100, restSound: true, holdSound: true, doneSound: true };
 const pct = (v: unknown, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : d);
-export const cleanPrefs = (x: any): AlertPrefs => ({ sound: x?.sound !== false, vibrate: x?.vibrate !== false, master: pct(x?.master, 100), rest: pct(x?.rest, 100), hold: pct(x?.hold, 100) });
+export const cleanPrefs = (x: any): AlertPrefs => ({ sound: x?.sound !== false, vibrate: x?.vibrate !== false, master: pct(x?.master, 100), rest: pct(x?.rest, 100), hold: pct(x?.hold, 100), done: pct(x?.done, 100),
+  restSound: x?.restSound !== false, holdSound: x?.holdSound !== false, doneSound: x?.doneSound !== false });
 // Slider position -> amplitude gain. 0 = silent; 1..100 maps evenly in decibels from -40 dB to 0 dB, so equal slider steps sound like equal loudness steps.
 export const volumeToGain = (pos: number) => (pos <= 0 ? 0 : Math.pow(10, (-40 * (1 - Math.min(100, pos) / 100)) / 20));
-export const effectiveGain = (p: AlertPrefs, kind: AlertKind) => (p.sound ? volumeToGain(p.master) * volumeToGain(kind === 'rest' ? p.rest : p.hold) : 0);
+export const soundOn = (p: AlertPrefs, kind: AlertKind) => (kind === 'rest' ? p.restSound : kind === 'hold' ? p.holdSound : p.doneSound);
+export const effectiveGain = (p: AlertPrefs, kind: AlertKind) => (p.sound && soundOn(p, kind) ? volumeToGain(p.master) * volumeToGain(kind === 'rest' ? p.rest : kind === 'hold' ? p.hold : p.done) : 0);
 export const readAlertPrefs = (): AlertPrefs => { try { return cleanPrefs(JSON.parse(localStorage.getItem('calix:alerts') || '{}')); } catch { return { ...DEFAULT_PREFS }; } };
 const listeners = new Set<(p: AlertPrefs) => void>();
 export const onAlertPrefsChange = (f: (p: AlertPrefs) => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
@@ -25,7 +28,7 @@ export function unlockAudio() {          // call from a tap: browsers only allow
 // where human hearing is most sensitive and phone speakers are strongest (low tones are weak on phones), (3) full-scale level through a limiter
 // (so layers add power instead of distorting), and (4) a pattern of sharp, separated beeps that the ear picks out of background noise.
 // A web page can never change the device volume: the result is as loud as the phone's media volume allows.
-export type AlertKind = 'rest' | 'hold';
+export type AlertKind = 'rest' | 'hold' | 'done';
 function tone(c: BaseAudioContext, out: AudioNode, at: number, dur: number, freq: number, type: OscillatorType, peak: number) {
   const o = c.createOscillator(), g = c.createGain();
   o.type = type; o.frequency.value = freq;
@@ -45,6 +48,11 @@ export function renderAlertHandle(c: BaseAudioContext, kind: AlertKind, t0: numb
     // rest finished: three bursts of a rising two-beep chirp (about 1.8 s)
     [0, 0.7, 1.4].forEach(d => { tone(c, vol, t0 + d, 0.2, 1760, 'square', 0.95); tone(c, vol, t0 + d + 0.24, 0.2, 2349, 'square', 0.95); });
     end = 1.4 + 0.24 + 0.2;
+  } else if (kind === 'done') {
+    // workout finished: a rising three-note chime and one long final note (about 1.2 s). Same square wave and limiter as the other alerts.
+    [[1568, 0], [2093, 0.17], [2637, 0.34]].forEach(([f, d]) => tone(c, vol, t0 + d, 0.15, f, 'square', 0.9));
+    tone(c, vol, t0 + 0.55, 0.6, 3136, 'square', 0.9);
+    end = 1.15;
   } else {
     // hold target reached: ten pulses, 0.5 s apart (5 s in total), nearly back to back so it is louder overall than the rest alert.
     // Alternating high tones. A single full-scale square wave: layering more waves was measured and made it QUIETER on average.
@@ -54,7 +62,7 @@ export function renderAlertHandle(c: BaseAudioContext, kind: AlertKind, t0: numb
   return { end, stop: () => { try { vol.gain.cancelScheduledValues(0); vol.gain.value = 0; vol.disconnect(); } catch {} } };
 }
 export const renderAlert = (c: BaseAudioContext, kind: AlertKind, t0: number, gain = 1): number => renderAlertHandle(c, kind, t0, gain).end;
-const SOUND_SECONDS: Record<AlertKind, number> = { rest: 1.9, hold: 5 };
+const SOUND_SECONDS: Record<AlertKind, number> = { rest: 1.9, hold: 5, done: 1.3 };
 function playSound(kind: AlertKind, gain: number): { stop: () => void } | null {
   const nav: any = navigator;
   if (!ctx || gain <= 0) return null;
@@ -70,14 +78,14 @@ function playSound(kind: AlertKind, gain: number): { stop: () => void } | null {
 // Preferences are read at call time, so a change in Profile applies to the very next alert with no refresh.
 export function alertUser(kind: AlertKind) {
   const p = readAlertPrefs();
-  if (p.vibrate && 'vibrate' in navigator) { try { navigator.vibrate(kind === 'rest' ? [250, 100, 250, 100, 250] : Array.from({ length: 10 }, () => [400, 100]).flat()); } catch {} }
+  if (p.vibrate && 'vibrate' in navigator) { try { navigator.vibrate(kind === 'rest' ? [250, 100, 250, 100, 250] : kind === 'done' ? [150, 80, 150, 80, 400] : Array.from({ length: 10 }, () => [400, 100]).flat()); } catch {} }
   playSound(kind, effectiveGain(p, kind));
 }
 // "Test" button in Profile. Call from a tap. Plays the real alert at the current effective volume (no vibration). Returns what happened.
 export function previewAlert(kind: AlertKind): { played: boolean; muted: boolean; stop: () => void } {
   unlockAudio();
   const p = readAlertPrefs(), g = effectiveGain(p, kind);
-  if (!p.sound) return { played: false, muted: true, stop() {} };
+  if (!p.sound || g <= 0) return { played: false, muted: true, stop() {} };      // muted, this sound switched off, or its volume at 0
   const h = playSound(kind, g);
   return { played: !!h, muted: false, stop: () => h?.stop() };
 }

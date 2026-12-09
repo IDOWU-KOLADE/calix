@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { Session } from '@supabase/supabase-js';
 import { supabase, configured } from '@/lib/supabase';
 import { WeeklyRoutine, Theme, applyTheme, readCache, writeCache, clearCache, readLegacy, clearLegacy } from '@/lib/routine';
-import { fetchRoutine, pushRoutine, fetchProfile, saveTheme, fetchAudio, saveAudio } from '@/lib/repo';
+import { fetchRoutine, pushRoutine, fetchProfile, saveTheme, fetchAudio, saveAudio, fetchExtras, saveDisplayName, saveTimezone, saveRestDefaults, clampRest } from '@/lib/repo';
 import { readAlertPrefs, writeAlertPrefs, cleanPrefs, onAlertPrefsChange, DEFAULT_PREFS } from '@/lib/alerts';
 import { Workout, WkCache, fetchWorkouts, pushWorkout, removeWorkout, readWk, writeWk, clearWk, isNetworkError } from '@/lib/workouts';
 import { SessionPayload, PR, WeekMap, Snapshot, isoDate, weekStart, addDays, materialize, fetchWeek, fetchSnapshot, pushSession, readOutbox, writeOutbox, readFailed, writeFailed, readSched, writeSched, readActive, clearSessionDeviceData } from '@/lib/session';
@@ -16,7 +16,7 @@ import { Brand } from './Shell';
 
 type Status = 'loading' | 'unconfigured' | 'signedOut' | 'recovery' | 'loadingData' | 'ready' | 'error';
 type SaveResult = { ok: boolean; sync: 'synced' | 'pending'; error?: string };
-type Ctx = { units: Units; setUnits: (u: Units) => void; avatarUrl: string | null; avatarLoading: boolean; saveAvatar: (b: Blob) => Promise<void>; removeAvatar: () => Promise<void>; uid: string; week: WeekMap; snapshot: Snapshot | null; refreshWeek: () => Promise<void>; saveSession: (p: SessionPayload) => Promise<{ sync: 'synced' | 'pending'; prs: PR[] }>;
+type Ctx = { displayName: string; setDisplayName: (n: string) => Promise<void>; setRestDefaults: (sets: number, exercise: number) => void; units: Units; setUnits: (u: Units) => void; avatarUrl: string | null; avatarLoading: boolean; saveAvatar: (b: Blob) => Promise<void>; removeAvatar: () => Promise<void>; uid: string; week: WeekMap; snapshot: Snapshot | null; refreshWeek: () => Promise<void>; saveSession: (p: SessionPayload) => Promise<{ sync: 'synced' | 'pending'; prs: PR[] }>;
   workouts: Workout[]; defaults: { set: number; exercise: number }; syncIssue: string;
   saveWorkout: (w: Workout) => Promise<SaveResult>; deleteWorkout: (id: string) => Promise<SaveResult>;
   email: string; routine: WeeklyRoutine | null; sync: 'synced' | 'pending'; theme: Theme;
@@ -38,6 +38,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [wkPending, setWkPending] = useState(false);
   const [defaults, setDefaults] = useState({ set: 90, exercise: 120 });
+  const [displayName, setDisplayNameState] = useState('');
   const [syncIssue, setSyncIssue] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null); const [avatarLoading, setAvatarLoading] = useState(false); const avatarPath = useRef<string | null>(null);
   const [week, setWeek] = useState<WeekMap>({}); const [snapshot, setSnapshot] = useState<Snapshot | null>(null); const [outboxN, setOutboxN] = useState(0);
@@ -96,6 +97,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setStatus('loadingData');
       const c = readCache(uid);
       const ac = readAvatar(uid); if (ac) { setAvatarUrl(ac.dataUrl); avatarPath.current = ac.path; }      // show the saved picture instantly, then confirm with the cloud
+      try { const rd = JSON.parse(localStorage.getItem(`calix:rest:${uid}`) || 'null'); if (rd && typeof rd.set === 'number' && typeof rd.exercise === 'number') setDefaults({ set: clampRest(rd.set), exercise: clampRest(rd.exercise) }); } catch {}
       const wc = readWk(uid); wk.current = wc ?? { workouts: [], pending: [], deleted: [] }; commit(wk.current);
       setOutboxN(readOutbox(uid).length); const sc = readSched(uid); if (sc && sc.weekOf === isoDate(weekStart())) { setWeek(sc.week); setSnapshot(sc.snapshot); }
       try {
@@ -105,14 +107,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const [cloud, prof, cloudWk] = await Promise.all([fetchRoutine(db), fetchProfile(db, uid), fetchWorkouts(db)]);
         if (dead) return;
         commit({ workouts: cloudWk, pending: [], deleted: [] });
-        if (prof) setDefaults({ set: prof.rest_between_sets, exercise: prof.rest_between_exercises });
+        if (prof) applyRest(db, uid, prof.rest_between_sets, prof.rest_between_exercises);
         setRoutine(cloud); setSync('synced');
         if (cloud) { try { await loadWeek(db, uid); } catch { /* keep the device copy */ } }
         if (cloud) writeCache(uid, { routine: cloud, pending: false });
         else if (readLegacy() && !localStorage.getItem('calix:legacy-dismissed:' + uid)) setLegacy(readLegacy());
         if (prof) { setThemeState(prof.theme); applyTheme(prof.theme); }
         setStatus('ready');
-        void syncAvatar(db, uid); void syncAudio(db, uid); void syncUnits(db, uid);
+        void syncAvatar(db, uid); void syncAudio(db, uid); void syncUnits(db, uid); void syncExtras(db, uid);
       } catch (e) {
         if (dead) return;
         if (c || wc) { if (c) setRoutine(c.routine); setSync('pending'); setStatus('ready'); }   // offline: open from the device cache
@@ -121,6 +123,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     })();
     return () => { dead = true; };
   }, [uid, reload]);
+
+  // Workout defaults (rest between sets / exercises). Device copy first (so they work offline), account copy follows you across devices.
+  // A change made offline stays marked "dirty" and is pushed on the next load instead of being overwritten by the account copy.
+  const restKey = (u: string) => `calix:rest:${u}`, restDirty = (u: string) => `calix:rest-dirty:${u}`;
+  function applyRest(db: typeof supabase & object, u: string, cloudSet: number, cloudEx: number) {
+    let v = { set: cloudSet, exercise: cloudEx };
+    try {
+      const dev = JSON.parse(localStorage.getItem(restKey(u)) || 'null');
+      if (localStorage.getItem(restDirty(u)) && dev && typeof dev.set === 'number' && typeof dev.exercise === 'number') {
+        v = { set: clampRest(dev.set), exercise: clampRest(dev.exercise) };
+        saveRestDefaults(db, u, v.set, v.exercise).then(() => { try { localStorage.removeItem(restDirty(u)); } catch {} }).catch(() => {});
+      } else localStorage.setItem(restKey(u), JSON.stringify(v));
+    } catch {}
+    setDefaults(v);
+  }
+  const setRestDefaults = (sets: number, exercise: number) => {
+    if (!uid) return; const v = { set: clampRest(sets), exercise: clampRest(exercise) }; setDefaults(v);
+    try { localStorage.setItem(restKey(uid), JSON.stringify(v)); localStorage.setItem(restDirty(uid), '1'); } catch {}
+    if (supabase) { const u = uid; saveRestDefaults(supabase, u, v.set, v.exercise).then(() => { try { localStorage.removeItem(restDirty(u)); } catch {} }).catch(() => {}); }
+  };
+  // Display name and time zone. The time zone comes from this device (reminders are sent in YOUR local time) and is only written when it changed.
+  async function syncExtras(db: typeof supabase & object, u: string) {
+    try {
+      const x = await fetchExtras(db, u); if (!x || uidRef.current !== u) return;
+      setDisplayNameState(x.displayName);
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (tz && tz !== x.timezone) await saveTimezone(db, u, tz);
+    } catch { /* offline: try again next load */ }
+  }
+  const setDisplayName = async (n: string) => {
+    if (!supabase || !uid) throw new Error('Not signed in.');
+    await saveDisplayName(supabase, uid, n); setDisplayNameState(n.trim().slice(0, 40));
+  };
 
   // Audio settings: the device copy (calix:alerts) is what alerts read, so they work offline. The account copy follows you across devices.
   // A change made while offline stays marked "dirty" and is pushed later instead of being overwritten by the account copy.
@@ -225,7 +260,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (old) void deleteAvatarObject(supabase, old).catch(() => {});
   };
   const setTheme = (t: Theme) => { setThemeState(t); applyTheme(t); if (supabase && uid) saveTheme(supabase, uid, t).catch(() => {}); };
-  const signOut = async () => { if (uid) { clearAvatar(uid); clearTrainCache(uid); clearTableCaches(uid); } if (uid && !readCache(uid)?.pending && !wk.current.pending.length && !wk.current.deleted.length && !readOutbox(uid).length && !readFailed(uid).length && !readActive(uid)) { clearCache(uid); clearWk(uid); clearSessionDeviceData(uid); } await supabase?.auth.signOut(); };
+  const signOut = async () => { if (uid) { clearAvatar(uid); clearTrainCache(uid); clearTableCaches(uid); for (const k of ['eff', 'ms-dismissed']) { try { localStorage.removeItem(`calix:${k}:${uid}`); } catch {} } } if (uid && !readCache(uid)?.pending && !wk.current.pending.length && !wk.current.deleted.length && !readOutbox(uid).length && !readFailed(uid).length && !readActive(uid)) { clearCache(uid); clearWk(uid); clearSessionDeviceData(uid); } await supabase?.auth.signOut(); };
 
   async function importLegacy() {
     if (!legacy) return; const r = legacy;
@@ -246,5 +281,5 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     {err && <p role="alert" style={{ color: '#E5584F' }}>{err}</p>}
     <button className="btn primary" onClick={importLegacy}>Import routine</button>
     <button className="btn" onClick={() => { localStorage.setItem('calix:legacy-dismissed:' + uid, '1'); setLegacy(null); }}>Start fresh</button></div>);
-  return <C.Provider value={{ units, setUnits, avatarUrl, avatarLoading, saveAvatar, removeAvatar, uid: uid ?? '', week, snapshot, refreshWeek, saveSession, workouts, defaults, syncIssue, saveWorkout, deleteWorkout, email: session?.user.email ?? '', routine, sync: sync === 'pending' || wkPending || outboxN > 0 ? 'pending' : 'synced', theme, saveRoutine, retrySync, setTheme, signOut }}>{children}</C.Provider>;
+  return <C.Provider value={{ displayName, setDisplayName, setRestDefaults, units, setUnits, avatarUrl, avatarLoading, saveAvatar, removeAvatar, uid: uid ?? '', week, snapshot, refreshWeek, saveSession, workouts, defaults, syncIssue, saveWorkout, deleteWorkout, email: session?.user.email ?? '', routine, sync: sync === 'pending' || wkPending || outboxN > 0 ? 'pending' : 'synced', theme, saveRoutine, retrySync, setTheme, signOut }}>{children}</C.Provider>;
 }

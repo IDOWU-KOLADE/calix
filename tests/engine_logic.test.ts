@@ -1,4 +1,4 @@
-import * as S from '/home/claude/calix/lib/session';
+import * as S from '../lib/session';
 const ex = (name: string, type: any, sets: number[], rest: number | null = null) => ({ id: name, name, type, sets, rest, notes: '' });
 const D = { set: 90, exercise: 120 };
 let fails = 0; const ok = (c: boolean, m: string) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };

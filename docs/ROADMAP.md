@@ -78,3 +78,12 @@ Profile -> Audio: mute, master volume, rest alert volume, hold alert volume, Tes
 - Units: profiles.unit_system (Profile and Body). Stored metric (kg, cm).
 - Charts: inline SVG (components/Chart.tsx). No library added.
 - Removed: app/[section] placeholder.
+
+
+## Phase 8 (built): Settings, data and PWA
+- **PWA**: `public/manifest.webmanifest`, icons (any + maskable), hand-written `public/sw.js` (pages network-first with device copy offline; `/_next/static` cache-first; never touches Supabase), install card in Profile, "new version ready" banner (`public/version.json`, written by `scripts/write-version.js` before each build; an update never swaps in by itself and is hidden on the workout screen). Desktop sidebar at 900 px and wider. Inter Tight loaded from Google Fonts (cached by the service worker; system font if offline the first time).
+- **Reminders (Web Push)**: migration 009 (`notification_log`, `push_due`, `push_slot`, `push_drop_subscriptions`), Edge Function `supabase/functions/send-reminders`, UI in Profile. Six types, per system. Times are the user's local time (`profiles.timezone`, set from the device). Every reminder is claimed in `notification_log` before sending (no duplicates) and always computed from the CURRENT schedule including one-time moves (no stale reminders). Per-day cap. Setup: `docs/OWNER_SETUP.md`.
+- **Settings**: display name, workout (rest) defaults, one audio system (rest, hold, completion sounds each with on/off, volume, test; mute; vibration), units (Phase 7), reminders.
+- **Data**: Export my data (ZIP: JSON, CSV per table, readable training log), routine PDFs (zero-dependency generator `lib/pdf.ts`), Delete account (`delete_my_account`, the app removes avatar files first).
+- **Onboarding**: three skippable intro slides, then the compulsory weekly structure, then an optional `/setup` checklist.
+- **Not built**: Google sign-in (owner chose to skip). SMTP is configuration only (OWNER_SETUP step 6).

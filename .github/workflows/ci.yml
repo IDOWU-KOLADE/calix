@@ -1,0 +1,19 @@
+# Runs on every push and pull request: type-check, unit tests, and a production build with placeholder Supabase values.
+# Not run by the author (no GitHub access): the first run on your repo is its first real test. Database and browser tests are not included (they need PostgreSQL + PostgREST + Chromium).
+name: CI
+on: { push: { branches: ['**'] }, pull_request: {} }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-key
+      - run: test -f out/sw.js && test -f out/manifest.webmanifest && test -f out/version.json

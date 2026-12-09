@@ -1,0 +1,16 @@
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b=p.chromium.launch(); c=b.new_context(); pg=c.new_page()
+    pg.goto('http://127.0.0.1:8077/'); pg.wait_for_function("navigator.serviceWorker.controller||navigator.serviceWorker.ready.then(()=>true)")
+    pg.wait_for_timeout(1500); pg.reload(); pg.wait_for_timeout(800)
+    print('controlled:', pg.evaluate("!!navigator.serviceWorker.controller"))
+    print('caches:', pg.evaluate("caches.keys()"))
+    print('pages cached:', pg.evaluate("caches.open('calix-pages-v1').then(c=>c.keys()).then(k=>k.map(r=>new URL(r.url).pathname))"))
+    print('static cached:', pg.evaluate("caches.open('calix-static-v1').then(c=>c.keys()).then(k=>k.map(r=>new URL(r.url).pathname))"))
+    c.set_offline(True)
+    pg.goto('http://127.0.0.1:8077/history?x=1'); print('offline /history ->', pg.inner_text('#h'), '| script ran:', pg.evaluate('window.__app'))
+    pg.goto('http://127.0.0.1:8077/'); print('offline / ->', pg.inner_text('#h'))
+    pg.goto('http://127.0.0.1:8077/train?w=abc'); print('offline /train?w= ->', pg.inner_text('#h'))
+    pg.goto('http://127.0.0.1:8077/not-a-page'); print('offline unknown route ->', pg.inner_text('#h'))
+    r=pg.evaluate("fetch('/version.json').then(r=>r.status).catch(e=>'network-error')"); print('offline version.json (must not be cached):', r)
+    c.set_offline(False); b.close()

@@ -30,3 +30,10 @@ Phase 6 additions:
 - `npx tsx tests/stats.test.ts`: consistency, subjects, units, milestone suggestions.
 - `tests/db_phase7.sql`: migration 008 (correct_session, recompute, trail, isolation, signed-out). Run with the same harness as the other db_*.sql tests. Written without PostgreSQL available: run it before trusting 008 beyond reading.
 - `tests/e2e_phase7/`: browser test of the real History and Progress code against an in-memory fake Supabase client (build.cjs bundles it; run.py drives Chromium). It tests the UI and data flow, not the SQL. Paths inside are the sandbox paths: adjust them.
+
+
+## Phase 8
+- `npx tsx tests/phase8.test.ts`: ZIP (CRC), CSV, notification settings repair, completion sound, PDF text and paging. `npm test` runs every unit test.
+- `tests/db_phase8.sql`: migration 009 (reminder timing, duplicates, time zones, schedule moves, permissions, account deletion). NOT RUN by the author (no PostgreSQL available). Needs a `service_role` role in the stub (the script creates it).
+- `tests/audit_rls.sql`: read-only security audit; every query must return no rows.
+- CI: `.github/workflows/ci.yml` (type-check, unit tests, production build).

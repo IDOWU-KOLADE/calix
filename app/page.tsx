@@ -16,7 +16,7 @@ import { Active, addDays, clearActive, clearActiveCloud, fetchActive, isoDate, r
 
 export default function HomePage() {
   const router = useRouter();
-  const { uid, routine, workouts, week, snapshot, avatarUrl, avatarLoading } = useApp();
+  const { uid, routine, workouts, week, snapshot, avatarUrl, avatarLoading, displayName } = useApp();
   const { data: sk, week: skWeek } = useSkills();
   const { eff } = useSchedule();       // this week as it really is, including one-time moves (null until known: then the weekly routine is used)
   const [resume, setResume] = useState<Active | null>(null); const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -49,7 +49,7 @@ export default function HomePage() {
   async function discardActive() { clearActive(uid); if (supabase) await clearActiveCloud(supabase).catch(() => {}); setResume(null); setConfirmDiscard(false); }
   return (<Shell>
     <div className="homehead"><Brand /><Link href="/profile" aria-label="Open your profile"><Avatar url={avatarUrl} loading={avatarLoading} size={44} /></Link></div>
-    <div className="sec"><h1>{greeting}.</h1>
+    <div className="sec"><h1>{greeting}{displayName ? `, ${displayName}` : ''}.</h1>
       <p className="muted">{now.toLocaleDateString('en', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
     {resume && <section className="card sec stack" style={{ borderColor: 'var(--accent-text)' }}>
       <h2>Unfinished workout</h2>

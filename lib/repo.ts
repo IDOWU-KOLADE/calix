@@ -43,3 +43,23 @@ export async function saveAudio(db: SupabaseClient, uid: string, audio: unknown)
   const { error } = await db.from('profiles').update({ sound_prefs: merged }).eq('id', uid);
   if (error) throw error;
 }
+
+// Phase 8: display name, timezone and workout (rest) defaults. Each call tolerates failure: the app keeps working with what the device has.
+export async function fetchExtras(db: SupabaseClient, uid: string): Promise<{ displayName: string; timezone: string } | undefined> {
+  const r = await db.from('profiles').select('display_name,timezone').eq('id', uid).maybeSingle();
+  if (r.error || !r.data) return undefined;
+  return { displayName: ((r.data as any).display_name ?? '') as string, timezone: ((r.data as any).timezone ?? 'UTC') as string };
+}
+export async function saveDisplayName(db: SupabaseClient, uid: string, name: string) {
+  const { error } = await db.from('profiles').update({ display_name: name.trim() ? name.trim().slice(0, 40) : null }).eq('id', uid);
+  if (error) throw error;
+}
+export async function saveTimezone(db: SupabaseClient, uid: string, tz: string) {
+  const { error } = await db.from('profiles').update({ timezone: tz }).eq('id', uid);
+  if (error) throw error;
+}
+export const clampRest = (n: number) => Math.min(3600, Math.max(5, Math.round(n)));
+export async function saveRestDefaults(db: SupabaseClient, uid: string, sets: number, exercise: number) {
+  const { error } = await db.from('profiles').update({ rest_between_sets: clampRest(sets), rest_between_exercises: clampRest(exercise) }).eq('id', uid);
+  if (error) throw error;
+}

@@ -1,13 +1,17 @@
 'use client';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { Check, Trophy } from 'lucide-react';
 import { PR, SessionPayload, fmtClock, summarize } from '@/lib/session';
 import { unitOf } from '@/lib/workouts';
+import { alertUser } from '@/lib/alerts';
 
 const LABEL = { completed: 'Completed', partial: 'Partially completed', cancelled: 'Cancelled' } as const;
 // COMPLETE: summary of what was just saved. Built from the saved record, so it is exact even when the workout is still waiting to sync.
 export default function Done({ p, prs, sync, error }: { p: SessionPayload; prs: PR[]; sync: 'synced' | 'pending'; error?: string }) {
   const s = summarize(p);
+  const played = useRef(false);
+  useEffect(() => { if (p.status === 'completed' && !played.current) { played.current = true; alertUser('done'); } }, [p.status]);   // completion sound (Profile -> Audio can switch it off)
   return (<main className="shell">
     <div className="brand">CALI<i>X</i></div>
     <div className="sec"><span className="muted" style={{ fontSize: 13, display: 'block', marginBottom: 6 }}>{p.system === 'skill' ? 'Skill training' : 'Physique training'}</span><span className={'chip' + (p.status === 'completed' ? '' : p.status === 'partial' ? ' warn' : '')}>{LABEL[p.status]}</span>

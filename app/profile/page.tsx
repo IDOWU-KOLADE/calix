@@ -5,6 +5,8 @@ import Shell from '@/components/Shell';
 import Avatar from '@/components/Avatar';
 import AvatarCropper from '@/components/AvatarCropper';
 import AudioSettings from '@/components/AudioSettings';
+import NotificationSettings from '@/components/NotificationSettings';
+import { NameCard, WorkoutDefaults, InstallCard, DataCard, DeleteCard } from '@/components/ProfileExtras';
 import { Theme } from '@/lib/routine';
 import { useApp } from '@/components/AppProvider';
 const MAX_BYTES = 25 * 1024 * 1024;   // phone photos are big; they are resized to ~50 KB before upload
@@ -38,6 +40,7 @@ export default function Profile() {
       {error && <p role="alert" className="err">{error}</p>}
       {note && <p role="status" className="muted">{note}</p>}
     </div>
+    <NameCard />
     <div className="sec card stack"><h2>Account</h2><p className="muted" style={{ wordBreak: 'break-all' }}>{email}</p>
       <p className="muted" role="status">{sync === 'synced' ? 'All changes saved to your account.' : 'Changes saved on this device. Waiting to sync.'}</p>
       {syncIssue && <p role="alert" style={{ color: '#E5584F' }}>{syncIssue}</p>}
@@ -48,7 +51,10 @@ export default function Profile() {
         {(['dark', 'light', 'system'] as Theme[]).map(t => (
           <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)}>{t[0].toUpperCase() + t.slice(1)}</button>))}
       </div></div>
+    <InstallCard />
     <AudioSettings />
+    <NotificationSettings />
+    <WorkoutDefaults />
     <div className="sec card stack"><h2>Units</h2><div className="seg2" role="group" aria-label="Units">{(['metric', 'imperial'] as const).map(x => <button key={x} aria-pressed={units === x} onClick={() => setUnits(x)}>{x === 'metric' ? 'Metric (kg, cm)' : 'Imperial (lb, in)'}</button>)}</div><p className="muted" style={{ fontSize: 13 }}>Used for body measurements. Values are always stored in kg and cm.</p></div>
     <div className="sec card stack"><h2>Weekly routine</h2>
       <p className="muted">Change which days you train. This updates every future week.</p>
@@ -57,6 +63,8 @@ export default function Profile() {
     <div className="sec card stack"><h2>Skills</h2>
       <p className="muted">Your skills, stages, drills, skill sessions and skill schedule. Separate from your physique routine.</p>
       <Link className="btn" href="/skills">Manage skills and skill sessions</Link></div>
+    <DataCard />
+    <DeleteCard />
     {file && <AvatarCropper file={file} onCancel={() => setFile(null)} onSave={save} />}
   </Shell>);
 }
