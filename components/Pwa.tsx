@@ -15,7 +15,7 @@ export default function Pwa() {
     let dead = false;
     const watch = (r: ServiceWorkerRegistration) => {
       if (r.waiting && navigator.serviceWorker.controller) setReady(true);
-      r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) setReady(true); }); });
+      r.addEventListener('updatefound', () => { const w = r.installing; if (!w) return; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) setReady(true); }); });
     };
     navigator.serviceWorker.register('/sw.js').then(r => { if (dead) return; reg.current = r; watch(r); }).catch(() => {});
     const reloadOnSwap = () => { if (asked.current) location.reload(); };          // only after the person tapped Refresh

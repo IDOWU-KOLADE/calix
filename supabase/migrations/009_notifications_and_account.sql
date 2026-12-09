@@ -231,4 +231,7 @@ revoke execute on function public.delete_my_account(text) from public, anon;
 grant  execute on function public.push_due(timestamptz) to service_role;
 grant  execute on function public.push_drop_subscriptions(text[]) to service_role;
 grant  execute on function public.delete_my_account(text) to authenticated;
+-- Trigger functions from 001 were executable by everyone (found by tests/audit_rls.sql). Triggers still fire; direct calls are now refused.
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+revoke execute on function public.set_updated_at() from public, anon, authenticated;
 notify pgrst, 'reload schema';
