@@ -1,16 +1,18 @@
 'use client';
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, configured } from '@/lib/supabase';
 import { WeeklyRoutine, Theme, applyTheme, readCache, writeCache, clearCache, readLegacy, clearLegacy } from '@/lib/routine';
 import { fetchRoutine, pushRoutine, fetchProfile, saveTheme, fetchAudio, saveAudio, fetchExtras, saveDisplayName, saveTimezone, saveRestDefaults, clampRest } from '@/lib/repo';
 import { readAlertPrefs, writeAlertPrefs, cleanPrefs, onAlertPrefsChange, DEFAULT_PREFS } from '@/lib/alerts';
-import { Workout, WkCache, fetchWorkouts, pushWorkout, removeWorkout, readWk, writeWk, clearWk, isNetworkError } from '@/lib/workouts';
+import { upperName, Workout, WkCache, fetchWorkouts, pushWorkout, removeWorkout, readWk, writeWk, clearWk, isNetworkError } from '@/lib/workouts';
 import { SessionPayload, PR, WeekMap, Snapshot, isoDate, weekStart, addDays, materialize, fetchWeek, fetchSnapshot, pushSession, readOutbox, writeOutbox, readFailed, writeFailed, readSched, writeSched, readActive, clearSessionDeviceData } from '@/lib/session';
 import { readAvatar, writeAvatar, clearAvatar, fetchAvatarPath, uploadAvatar, downloadAvatar, deleteAvatarObject, setAvatarPath, blobToDataUrl, friendlyStorageError } from '@/lib/avatar';
 import { Units } from '@/lib/stats';
 import { readUnits, writeUnits, fetchUnits, saveUnits, clearTableCaches } from '@/lib/tables';
 import { clearTrainCache } from '@/lib/training';
+import { resolveRoutine } from '@/lib/blocks';
+import { readActive } from '@/lib/session';
 import AuthScreen from './AuthScreen';
 import { Brand } from './Shell';
 
@@ -29,13 +31,14 @@ const msg = (e: unknown) => (e as any)?.message || 'Could not reach the server.'
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<Status>(configured ? 'loading' : 'unconfigured');
   const [session, setSession] = useState<Session | null>(null);
-  const [routine, setRoutine] = useState<WeeklyRoutine | null>(null);
+  const [routineRaw, setRoutine] = useState<WeeklyRoutine | null>(null);
   const [legacy, setLegacy] = useState<WeeklyRoutine | null>(null);
   const [sync, setSync] = useState<'synced' | 'pending'>('synced');
   const [theme, setThemeState] = useState<Theme>('dark');
   const [units, setUnitsState] = useState<Units>('metric');
   const [err, setErr] = useState(''); const [reload, setReload] = useState(0);
   const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const routine = useMemo(() => resolveRoutine(routineRaw, workouts), [routineRaw, workouts]);      // names always come from the CURRENT workout blocks, in UPPERCASE
   const [wkPending, setWkPending] = useState(false);
   const [defaults, setDefaults] = useState({ set: 90, exercise: 120 });
   const [displayName, setDisplayNameState] = useState('');
@@ -101,7 +104,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const wc = readWk(uid); wk.current = wc ?? { workouts: [], pending: [], deleted: [] }; commit(wk.current);
       setOutboxN(readOutbox(uid).length); const sc = readSched(uid); if (sc && sc.weekOf === isoDate(weekStart())) { setWeek(sc.week); setSnapshot(sc.snapshot); }
       try {
-        if (c?.pending) { await pushRoutine(db, c.routine); writeCache(uid, { routine: c.routine, pending: false }); }
+        if (c?.pending) { await pushRoutine(db, pushable(c.routine), pushOpts()); writeCache(uid, { routine: c.routine, pending: false }); }
         await flushWk(db);
         await flushOutbox(db);
         const [cloud, prof, cloudWk] = await Promise.all([fetchRoutine(db), fetchProfile(db, uid), fetchWorkouts(db)]);
@@ -182,16 +185,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setUnits = (v: Units) => { setUnitsState(v); writeUnits(v); if (supabase && uid) saveUnits(supabase, uid, v).catch(() => {}); };
   useEffect(() => { setUnitsState(readUnits()); }, []);
 
+  // today + the dates of any workout in progress on THIS device: the server must never refresh a day that is running
+  const pushOpts = () => { const a = uidRef.current ? readActive(uidRef.current) : null; return { today: isoDate(), locked: a?.scheduledDate ? [a.scheduledDate] : [] }; };
+  const pushable = (r: WeeklyRoutine) => resolveRoutine(r, wk.current.workouts) ?? r;
   const saveRoutine = useCallback(async (r: WeeklyRoutine) => {
     if (!supabase || !uid) return 'pending' as const;
     setRoutine(r); writeCache(uid, { routine: r, pending: true });          // device first, so nothing is lost
-    try { await pushRoutine(supabase, r); writeCache(uid, { routine: r, pending: false }); setSync('synced'); return 'synced' as const; }
-    catch { setSync('pending'); return 'pending' as const; }
+    try { await pushRoutine(supabase, r, pushOpts()); writeCache(uid, { routine: r, pending: false }); setSync('synced'); void refreshWeek(); window.dispatchEvent(new Event('calix:schedule-changed')); return 'synced' as const; }
+    catch (e) { setSync('pending'); if (!isNetworkError(e)) setSyncIssue(e instanceof Error ? e.message : 'Could not save the weekly structure.'); return 'pending' as const; }
   }, [uid]);
   const retrySync = useCallback(async () => {
     if (!supabase || !uid) return; const c = readCache(uid);
     try {
-      if (c?.pending) { await pushRoutine(supabase, c.routine); writeCache(uid, { routine: c.routine, pending: false }); }
+      if (c?.pending) { await pushRoutine(supabase, pushable(c.routine), pushOpts()); writeCache(uid, { routine: c.routine, pending: false }); }
       await flushWk(supabase); await flushOutbox(supabase); setSync('synced'); await loadWeek(supabase, uid);
     } catch { setSync('pending'); }
   }, [uid]);
@@ -202,13 +208,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const r = c.routine.map(d => d.kind === 'workout' && d.name.toLowerCase() === from.toLowerCase() ? (to ? { kind: 'workout' as const, name: to } : { kind: 'rest' as const }) : d);
     writeCache(uid, { ...c, routine: r }); setRoutine(r);
   };
-  const saveWorkout = async (w: Workout): Promise<SaveResult> => {
+  const saveWorkout = async (w0: Workout): Promise<SaveResult> => {
+    const w: Workout = { ...w0, name: upperName(w0.name) };                 // workout names are always UPPERCASE
     if (!supabase || !uid) return { ok: false, sync: 'pending', error: 'Not signed in.' };
     const prev = wk.current, old = prev.workouts.find(x => x.id === w.id);
     if (prev.workouts.some(x => x.id !== w.id && x.name.toLowerCase() === w.name.toLowerCase())) return { ok: false, sync: 'synced', error: 'You already have a workout with that name.' };
     commit({ ...prev, workouts: old ? prev.workouts.map(x => x.id === w.id ? w : x) : [...prev.workouts, w], pending: [...new Set([...prev.pending, w.id])] });
     if (old && old.name.toLowerCase() !== w.name.toLowerCase()) renameInRoutine(old.name, w.name);
-    try { await pushWorkout(supabase, w); commit({ ...wk.current, pending: wk.current.pending.filter(x => x !== w.id) }); return { ok: true, sync: 'synced' }; }
+    try { await pushWorkout(supabase, w); commit({ ...wk.current, pending: wk.current.pending.filter(x => x !== w.id) }); void refreshWeek(); window.dispatchEvent(new Event('calix:schedule-changed')); return { ok: true, sync: 'synced' }; }
     catch (e) {
       if (isNetworkError(e)) { setSync('pending'); return { ok: true, sync: 'pending' }; }
       commit(prev); if (old && old.name.toLowerCase() !== w.name.toLowerCase()) renameInRoutine(w.name, old.name);   // server rejected: roll back
@@ -220,7 +227,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const old = wk.current.workouts.find(x => x.id === id); if (!old) return { ok: true, sync: 'synced' };
     commit({ workouts: wk.current.workouts.filter(x => x.id !== id), pending: wk.current.pending.filter(x => x !== id), deleted: [...wk.current.deleted, id] });
     renameInRoutine(old.name, null);
-    try { await removeWorkout(supabase, id); commit({ ...wk.current, deleted: wk.current.deleted.filter(x => x !== id) }); return { ok: true, sync: 'synced' }; }
+    try { await removeWorkout(supabase, id); commit({ ...wk.current, deleted: wk.current.deleted.filter(x => x !== id) }); void refreshWeek(); window.dispatchEvent(new Event('calix:schedule-changed')); return { ok: true, sync: 'synced' }; }
     catch (e) { if (isNetworkError(e)) { setSync('pending'); return { ok: true, sync: 'pending' }; } setSyncIssue(msg(e)); return { ok: false, sync: 'synced', error: msg(e) }; }
   };
   const saveSession = async (p: SessionPayload): Promise<{ sync: 'synced' | 'pending'; prs: PR[] }> => {

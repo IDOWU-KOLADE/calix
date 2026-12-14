@@ -9,24 +9,26 @@ import { DatedRow, ExRow, SessionRow, localDate, iso, plusDays } from './stats';
 export type TrainingData = { sessions: SessionRow[]; dated: DatedRow[]; capped: boolean; at: number };
 const SESSION_LIMIT = 400, CACHE_SESSIONS = 120;
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
-const SEL = 'id,system,name,status,started_at,ended_at,active_seconds,notes,scheduled_session_id,' +
-  'session_exercises(id,position,name,measurement_type,status,notes,skill_name,stage_name,skill_ref,drill_ref,rest_seconds,session_sets(id,set_number,target,actual,completed,edited,rest_seconds))';
+const SEL = (sec: boolean) => 'id,system,name,status,started_at,ended_at,active_seconds,notes,scheduled_session_id,' +
+  `session_exercises(id,position,name,${sec ? 'section,' : ''}measurement_type,status,notes,skill_name,stage_name,skill_ref,drill_ref,rest_seconds,session_sets(id,set_number,target,actual,completed,edited,rest_seconds))`;
 
 export async function fetchTraining(db: SupabaseClient, today: string): Promise<TrainingData> {
   const since = plusDays(today, -400);
   const [ws, sc] = await Promise.all([
-    db.from('workout_sessions').select(SEL).order('started_at', { ascending: false }).limit(SESSION_LIMIT),
+    (async () => { const q = () => db.from('workout_sessions'); let r = await q().select(SEL(true)).order('started_at', { ascending: false }).limit(SESSION_LIMIT);
+      if (r.error) r = await q().select(SEL(false)).order('started_at', { ascending: false }).limit(SESSION_LIMIT) as any;       // migration 010 (sections) not run yet
+      return r; })(),
     db.from('scheduled_sessions').select('id,system,session_date,status,rescheduled_from,name').gte('session_date', since).order('session_date', { ascending: false }).limit(3000)]);
   if (ws.error) throw ws.error; if (sc.error) throw sc.error;
   const sched = new Map<string, { date: string; from: string | null }>();
-  const dated: DatedRow[] = (sc.data as any[]).map(r => { sched.set(r.id, { date: r.session_date, from: r.rescheduled_from }); return { system: r.system, date: r.session_date, status: r.status, rescheduledFrom: r.rescheduled_from, name: r.name }; });
+  const dated: DatedRow[] = (sc.data as any[]).map(r => { sched.set(r.id, { date: r.session_date, from: r.rescheduled_from }); return { system: r.system, date: r.session_date, status: r.status, rescheduledFrom: r.rescheduled_from, name: r.system === 'physique' ? String(r.name).toUpperCase() : r.name }; });
   const sessions: SessionRow[] = (ws.data as any[]).map(r => {
     const s = r.scheduled_session_id ? sched.get(r.scheduled_session_id) : undefined;
     const exercises: ExRow[] = [...(r.session_exercises ?? [])].sort((a: any, b: any) => a.position - b.position).map((e: any) => ({
-      id: e.id, name: e.name, type: e.measurement_type, status: e.status, position: e.position, notes: e.notes ?? '', skill: e.skill_name ?? null, stage: e.stage_name ?? null,
+      id: e.id, section: e.section ?? null, name: e.name, type: e.measurement_type, status: e.status, position: e.position, notes: e.notes ?? '', skill: e.skill_name ?? null, stage: e.stage_name ?? null,
       skillRef: e.skill_ref ?? null, drillRef: e.drill_ref ?? null, rest: e.rest_seconds ?? null,
       sets: [...(e.session_sets ?? [])].sort((a: any, b: any) => a.set_number - b.set_number).map((x: any) => ({ id: x.id, n: x.set_number, target: num(x.target), actual: num(x.actual), done: !!x.completed, edited: !!x.edited, rest: x.rest_seconds ?? null })) }));
-    return { id: r.id, system: r.system, name: r.name, status: r.status, startedAt: r.started_at, endedAt: r.ended_at, activeSeconds: r.active_seconds, notes: r.notes ?? '',
+    return { id: r.id, system: r.system, name: r.system === 'physique' ? String(r.name).toUpperCase() : r.name, status: r.status, startedAt: r.started_at, endedAt: r.ended_at, activeSeconds: r.active_seconds, notes: r.notes ?? '',
       date: s?.date ?? localDate(r.started_at), scheduledDate: s?.date ?? null, rescheduledFrom: s?.from ?? null, exercises };
   });
   return { sessions, dated, capped: sessions.length >= SESSION_LIMIT, at: Date.now() };

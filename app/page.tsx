@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Ban, Check, Dumbbell, Layers, Minus, Play, X } from 'lucide-react';
-import { findByName, totalSets, unitOf } from '@/lib/workouts';
+import { Workout, totalSets, unitOf } from '@/lib/workouts';
+import { blockName, compositionName, idsParam } from '@/lib/blocks';
 import Shell, { Brand } from '@/components/Shell';
 import Avatar from '@/components/Avatar';
 import { todayIndex, DAY_NAMES } from '@/lib/routine';
@@ -32,9 +33,18 @@ export default function HomePage() {
   const hour = now.getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const plan = routine[ti], ts = week[todayIso], pe = eff.physique?.find(x => x.date === todayIso);
-  const todayName = pe ? (pe.kind === 'rest' ? null : pe.name) : ts?.name ?? (plan.kind === 'workout' ? plan.name : null);     // a moved session shows on its new day; a session already saved for today keeps its own name
-  const tw = todayName ? (ts?.workoutId ?? pe?.ref ? workouts.find(w => w.id === (ts?.workoutId ?? pe?.ref)) : null) ?? findByName(workouts, todayName) : undefined;
   const finished = ts && ['completed', 'partial', 'cancelled'].includes(ts.status);
+  // TODAY'S WORKOUT. A finished day keeps exactly what was recorded (editing the weekly structure never turns it back into an open session).
+  // An unstarted day always follows the CURRENT assignment (effective schedule first, then the weekly structure): never a stale saved copy.
+  const rowIds = ts ? (ts.blocks?.length ? ts.blocks : ts.workoutId ? [ts.workoutId] : []) : [];
+  const effIds = pe && pe.kind !== 'rest' ? (pe.blocks?.length ? pe.blocks : pe.ref ? [pe.ref] : []) : [];
+  const planIds = plan.kind === 'workout' ? plan.blocks ?? [] : [];
+  const ids = finished ? rowIds : pe ? effIds : planIds.length ? planIds : rowIds;
+  const todayRaw = pe ? (pe.kind === 'rest' ? null : pe.name) : ts?.name ?? (plan.kind === 'workout' ? plan.name : null);     // a moved session shows on its new day
+  const tBlocks = ids.map(id => workouts.find(w => w.id === id)).filter((w): w is Workout => !!w);
+  const todayName = todayRaw ? (finished ? blockName(ts!.name) : tBlocks.length ? compositionName(ids, workouts) : blockName(todayRaw)) : null;
+  const tEx = tBlocks.flatMap(w => w.exercises), tSets = tBlocks.reduce((n, w) => n + totalSets(w), 0), missing = ids.length > tBlocks.length;
+  const startHref = `/train?w=${idsParam(ids)}`;
   let next: { day: string; name: string } | null = null;
   for (let i = 1; i <= 7 && !next; i++) { const d = routine[(ti + i) % 7], sl = eff.physique?.find(x => x.date === isoDate(addDays(now, i))), nm = sl ? (sl.kind === 'rest' ? null : sl.name) : d.kind === 'workout' ? d.name : null; if (nm) next = { day: DAY_NAMES[(ti + i) % 7], name: nm }; }
   const planned = eff.physique ? eff.physique.filter(x => x.kind !== 'rest').length : routine.filter(d => d.kind === 'workout').length;
@@ -60,19 +70,23 @@ export default function HomePage() {
     <div className="sec stack">
       <section className="card physique">
         <span className="chip">Physique training</span>
-        {todayName ? (() => { const n = tw?.exercises.length ?? 0; return (<>
+        {todayName ? (() => { const n = tEx.length; return (<>
           <h2 style={{ marginTop: 10 }}>{todayName}</h2>
-          {tw && n > 0 ? (<>
-            <p className="muted" style={{ marginTop: 4 }}>{n} {n === 1 ? 'exercise' : 'exercises'} · {totalSets(tw)} sets planned</p>
-            <p className="muted" style={{ marginTop: 4, fontSize: 13 }}>{tw.exercises.slice(0, 3).map(e => e.name).join(', ')}{n > 3 ? '…' : ''}</p>
+          {!missing && tBlocks.length > 0 && n > 0 ? (<>
+            <p className="muted" style={{ marginTop: 4 }}>{n} {n === 1 ? 'exercise' : 'exercises'} · {tSets} sets planned{tBlocks.length > 1 ? ` · ${tBlocks.length} blocks` : ''}</p>
+            <p className="muted" style={{ marginTop: 4, fontSize: 13 }}>{tEx.slice(0, 3).map(e => e.name).join(', ')}{n > 3 ? '…' : ''}</p>
             {finished && <span className={'chip' + (ts!.status === 'completed' ? '' : ' warn')} style={{ marginTop: 10 }}>{ts!.status === 'completed' ? 'Completed today' : ts!.status === 'partial' ? 'Partly completed today' : 'Cancelled today'}</span>}
             {ts?.status === 'completed'
-              ? <Link className="btn" style={{ marginTop: 12, width: '100%' }} href={`/train?w=${tw.id}`}>Train again</Link>
-              : <Link className="btn primary" style={{ marginTop: 12 }} href={`/train?w=${tw.id}&date=${todayIso}`}><Play size={18} strokeWidth={1.5} /> {finished ? 'Start again' : 'Start workout'}</Link>}
-            <Link className="link" style={{ display: 'inline-block', marginTop: 8 }} href={`/workout?id=${tw.id}`}>Edit workout</Link></>) : (<>
+              ? <Link className="btn" style={{ marginTop: 12, width: '100%' }} href={startHref}>Train again</Link>
+              : <Link className="btn primary" style={{ marginTop: 12 }} href={`${startHref}&date=${todayIso}`}><Play size={18} strokeWidth={1.5} /> {finished ? 'Start again' : 'Start workout'}</Link>}
+            {tBlocks.length === 1 ? <Link className="link" style={{ display: 'inline-block', marginTop: 8 }} href={`/workout?id=${tBlocks[0].id}`}>Edit workout</Link>
+              : <Link className="link" style={{ display: 'inline-block', marginTop: 8 }} href="/workouts">Edit workouts</Link>}</>) : missing ? (<>
+            <p className="muted" style={{ marginTop: 4 }}>A workout block assigned to today no longer exists.</p>
+            <span className="chip warn" style={{ marginTop: 10 }}>Check your weekly structure</span>
+            <Link className="btn primary" style={{ marginTop: 12 }} href="/onboarding">Edit weekly structure</Link></>) : (<>
             <p className="muted" style={{ marginTop: 4 }}>No exercises added yet.</p>
             <span className="chip warn" style={{ marginTop: 10 }}>Setup required</span>
-            <Link className="btn primary" style={{ marginTop: 12 }} href={tw ? `/workout?id=${tw.id}` : '/workouts'}>Set up workout</Link></>)}
+            <div className="stack" style={{ marginTop: 12 }}>{tBlocks.filter(w => w.exercises.length === 0).map(w => <Link key={w.id} className="btn primary" href={`/workout?id=${w.id}`}>Add exercises to {blockName(w.name)}</Link>)}</div></>)}
         </>); })() : (<>
           <h2 style={{ marginTop: 10 }}>Rest day</h2>
           <p className="muted" style={{ marginTop: 4 }}>{next ? `Next session: ${next.day}, ${next.name}.` : 'No training days set.'}</p>

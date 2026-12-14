@@ -33,6 +33,7 @@ export default function SchedulePage() {
     }
   }, [weeks, today, uid]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const h = () => { void load(); }; window.addEventListener('calix:schedule-changed', h); return () => window.removeEventListener('calix:schedule-changed', h); }, [load]);   // the weekly structure or a workout block changed
   const label = fmtRange;
   const shiftWeek = (n: number) => setStart(isoDate(addDays(new Date(start + 'T00:00'), 7 * n)));
   const off = Math.round((new Date(start + 'T00:00').getTime() - new Date(thisWeek + 'T00:00').getTime()) / (7 * 864e5));

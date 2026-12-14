@@ -2,17 +2,33 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { WeeklyRoutine, Theme } from './routine';
 
 export async function fetchRoutine(db: SupabaseClient): Promise<WeeklyRoutine | null> {
-  const { data, error } = await db.from('weekly_plan').select('weekday, workouts(name)').order('weekday');
+  const { data, error } = await db.from('weekly_plan').select('weekday, workout_id, workouts(name)').order('weekday');
   if (error) throw error;
   if (!data || data.length === 0) return null;                       // no routine yet
   const days: WeeklyRoutine = Array.from({ length: 7 }, () => ({ kind: 'rest' as const }));
-  for (const row of data as any[]) {
+  for (const row of data as any[]) {                                 // the single-workout copy (what older versions saved)
     const w = Array.isArray(row.workouts) ? row.workouts[0] : row.workouts;
-    if (w?.name) days[row.weekday] = { kind: 'workout', name: w.name };
+    if (w?.name && row.workout_id) days[row.weekday] = { kind: 'workout', name: String(w.name).toUpperCase(), blocks: [row.workout_id] };
+  }
+  const b = await db.from('weekly_plan_blocks').select('weekday, position, workout_id, workouts(name)').order('weekday').order('position');
+  if (!b.error && b.data && b.data.length) {                         // migration 010: the real list of blocks per day (if the table is missing we keep the copy above)
+    const by: Record<number, { id: string; name: string }[]> = {};
+    for (const row of b.data as any[]) { const w = Array.isArray(row.workouts) ? row.workouts[0] : row.workouts; if (w?.name) (by[row.weekday] ||= []).push({ id: row.workout_id, name: String(w.name).toUpperCase() }); }
+    for (const [wd, list] of Object.entries(by)) days[Number(wd)] = { kind: 'workout', name: list.map(x => x.name).join(' + '), blocks: list.map(x => x.id) };
   }
   return days;
 }
-export async function pushRoutine(db: SupabaseClient, r: WeeklyRoutine): Promise<void> {
+const missingFn = (e: any) => e?.code === 'PGRST202' || e?.code === '42883' || /could not find the function|does not exist/i.test(e?.message || '');
+// Saves the weekly structure. New style: block ids only (never creates a workout). today/locked let the server refresh today's UNSTARTED session
+// (never a finished or running one). If migration 010 is not run yet, a plain one-block-per-day week still saves the old way; combined days ask for the migration.
+export async function pushRoutine(db: SupabaseClient, r: WeeklyRoutine, o: { today: string; locked: string[] } = { today: new Date().toISOString().slice(0, 10), locked: [] }): Promise<void> {
+  const legacyNames = r.some(d => d.kind === 'workout' && !d.blocks?.length);
+  if (!legacyNames) {
+    const { error } = await db.rpc('save_weekly_structure', { p_days: r.map(d => (d.kind === 'workout' ? d.blocks ?? [] : [])), p_today: o.today, p_locked: o.locked });
+    if (!error) return;
+    if (!missingFn(error)) throw error;
+    if (r.some(d => d.kind === 'workout' && (d.blocks?.length ?? 0) > 1)) throw new Error('Combining workout blocks needs database migration 010. Run it in Supabase first.');
+  }
   const { error } = await db.rpc('save_weekly_routine', { p_days: r.map(d => (d.kind === 'workout' ? d.name : null)) });
   if (error) throw error;
 }

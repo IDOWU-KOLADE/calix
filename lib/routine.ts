@@ -1,5 +1,5 @@
 // Types and device-side helpers for the weekly physique structure. Index 0 = Monday.
-export type DayPlan = { kind: 'workout'; name: string } | { kind: 'rest' };
+export type DayPlan = { kind: 'workout'; name: string; blocks?: string[] } | { kind: 'rest' };     // name = the blocks joined with " + "; blocks = their ids (older saved routines have none)
 export type WeeklyRoutine = DayPlan[];
 export type Theme = 'dark' | 'light' | 'system';
 export const DAY_NAMES = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];

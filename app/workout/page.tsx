@@ -7,6 +7,7 @@ import Shell from '@/components/Shell';
 import ExerciseSheet from '@/components/ExerciseSheet';
 import { useApp } from '@/components/AppProvider';
 import { DAY_NAMES } from '@/lib/routine';
+import { blockName, daysUsing } from '@/lib/blocks';
 import { Exercise, Workout, newId, summary } from '@/lib/workouts';
 
 function Editor() {
@@ -21,7 +22,9 @@ function Editor() {
   if (!draft) return <Shell><h1>Workout not found</h1><p className="muted sec">It may have been deleted.</p><Link className="btn sec" href="/workouts">Back to workouts</Link></Shell>;
   const isNew = id === 'new' || !existing;
   const dirty = isNew || JSON.stringify(draft) !== JSON.stringify(existing);
-  const days = routine ? routine.map((d, i) => d.kind === 'workout' && d.name.toLowerCase() === (existing?.name ?? '').toLowerCase() ? DAY_NAMES[i] : '').filter(Boolean) : [];
+  const used = existing ? daysUsing(routine, existing.id) : [];
+  const days = used.map(i => DAY_NAMES[i]);
+  const alone = used.filter(i => { const d = routine?.[i]; return d?.kind === 'workout' && (d.blocks?.length ?? 1) <= 1; }).map(i => DAY_NAMES[i]);      // days that would become rest
   const move = (i: number, d: -1 | 1) => setDraft(w => { if (!w) return w; const x = [...w.exercises]; [x[i], x[i + d]] = [x[i + d], x[i]]; return { ...w, exercises: x }; });
   async function save() {
     if (!draft) return; setBusy(true); setError('');
@@ -38,7 +41,7 @@ function Editor() {
     <h1 style={{ marginTop: 8 }}>{isNew ? 'New workout' : 'Edit workout'}</h1>
     {days.length > 0 && <p className="muted" style={{ marginTop: 4 }}>Repeats every {days.join(', ')}. Changes here update every future session.</p>}
     <div className="sec stack"><label htmlFor="wn">Workout name</label>
-      <input id="wn" className="input" maxLength={60} placeholder="e.g. Push" value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
+      <input id="wn" className="input" maxLength={60} placeholder="e.g. LEG A" style={{ textTransform: 'uppercase' }} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
       <label htmlFor="wo">Notes (optional)</label>
       <textarea id="wo" className="input" maxLength={500} value={draft.notes} onChange={e => setDraft({ ...draft, notes: e.target.value })} /></div>
     <div className="sec"><h2>Exercises</h2>
@@ -59,8 +62,8 @@ function Editor() {
     {note && <p role="status" className="muted sec">{note}</p>}
     <button className="btn primary sec" disabled={busy || !dirty || !draft.name.trim()} onClick={save}>{busy ? 'Saving…' : 'Save workout'}</button>
     {!isNew && !confirmDel && <button className="btn danger" style={{ marginTop: 12, width: '100%' }} onClick={() => setConfirmDel(true)}>Delete workout</button>}
-    {confirmDel && <div className="card stack sec"><h2>Delete “{existing?.name}”?</h2>
-      <p className="muted">{days.length ? `${days.join(', ')} will become rest ${days.length > 1 ? 'days' : 'day'}. ` : ''}Your past sessions and records are not affected.</p>
+    {confirmDel && <div className="card stack sec"><h2>Delete “{existing ? blockName(existing.name) : ''}”?</h2>
+      <p className="muted">{days.length ? `It is removed from ${days.join(', ')}.${alone.length ? ` ${alone.join(', ')} will become rest ${alone.length > 1 ? 'days' : 'day'}.` : ''} ` : ''}Your past sessions and records are not affected.</p>
       <button className="btn danger" disabled={busy} onClick={del}>Delete workout</button><button className="btn" onClick={() => setConfirmDel(false)}>Keep it</button></div>}
     {sheet && <ExerciseSheet initial={sheet.index === null ? null : draft.exercises[sheet.index]} recent={recent} defaults={defaults} onClose={() => setSheet(null)}
       onSave={ex => { setDraft(w => w && ({ ...w, exercises: sheet.index === null ? [...w.exercises, ex] : w.exercises.map((x, j) => j === sheet.index ? ex : x) })); setSheet(null); }} />}

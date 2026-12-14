@@ -37,3 +37,9 @@ Phase 6 additions:
 - `tests/db_phase8.sql`: migration 009 (reminder timing, duplicates, time zones, schedule moves, permissions, account deletion). NOT RUN by the author (no PostgreSQL available). Needs a `service_role` role in the stub (the script creates it).
 - `tests/audit_rls.sql`: read-only security audit; every query must return no rows.
 - CI: `.github/workflows/ci.yml` (type-check, unit tests, production build).
+
+
+## Phase 9 (workout blocks)
+- `npx tsx tests/blocks.test.ts` (autocomplete, `+`, validation, rename-proof routine, uppercase) and `tests/combined.test.ts` (one session, sections kept). `npm test` runs all unit tests.
+- `tests/db_phase9.sql`: migration 010 (routine saves, immediate refresh of unstarted sessions, completed/active/moved sessions untouched, deleting a block, sections in history, two-user and signed-out checks, permanent swap). NOT RUN by the author (no PostgreSQL available).
+- `tests/e2e_phase9/`: browser check of the weekly-structure editor (Playwright + esbuild with stubs, as in e2e_phase8). Paths inside are from the author's sandbox.

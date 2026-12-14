@@ -61,6 +61,7 @@ export default function ActiveWorkout({ a, apply, now, defaults, prior, onFinish
       <button className="btn primary" style={{ height: 56 }} onClick={() => apply(x => resumeSession(x, Date.now()))}><Play size={18} strokeWidth={1.5} /> Resume workout</button></section> : (<>
     <section className="card physique sec stack">
       <div className="row"><span className="muted grow" style={{ fontSize: 13 }}>Exercise {a.cur + 1} of {a.exercises.length}</span><span className="chip">{STATUS_LABEL[exStatus(e)]}</span></div>
+      {e.section && <span className="chip" style={{ alignSelf: 'flex-start' }}>{e.section}</span>}
       <h1 style={{ wordBreak: 'break-word' }}>{e.name}</h1>
       {e.info && <p className="muted" style={{ fontSize: 13 }}>{e.info}</p>}
       {pr && <p className="muted" style={{ fontSize: 13 }}>{pr}</p>}
@@ -113,7 +114,7 @@ export default function ActiveWorkout({ a, apply, now, defaults, prior, onFinish
     {sheet === 'list' && <div className="overlay" onClick={() => setSheet(null)}><div className="sheet stack" role="dialog" aria-label="All exercises" onClick={ev => ev.stopPropagation()}>
       <div className="row"><h2 className="grow">All exercises</h2><button className="iconbtn" aria-label="Close" onClick={() => setSheet(null)}><X size={20} strokeWidth={1.5} /></button></div>
       {a.exercises.map((x, i) => (<button key={x.id} className="setrow listrow" onClick={() => { apply(y => goTo(y, i)); setSheet(null); }} aria-current={i === a.cur}>
-        <div className="grow" style={{ textAlign: 'left' }}><b>{i + 1}. {x.name}</b><div className="muted" style={{ fontSize: 13 }}>{x.sets.filter(s => s.done).length} of {x.sets.length} sets</div></div>
+        <div className="grow" style={{ textAlign: 'left' }}><b>{i + 1}. {x.name}</b>{x.section && <span className="muted" style={{ fontSize: 12 }}> · {x.section}</span>}<div className="muted" style={{ fontSize: 13 }}>{x.sets.filter(s => s.done).length} of {x.sets.length} sets</div></div>
         <span className="chip">{STATUS_LABEL[exStatus(x)]}</span></button>))}</div></div>}
 
     {sheet === 'finish' && <div className="overlay" onClick={() => setSheet(null)}><div className="sheet stack" role="dialog" aria-label="Finish or leave workout" onClick={ev => ev.stopPropagation()}>

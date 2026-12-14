@@ -7,7 +7,8 @@ import { useApp } from '@/components/AppProvider';
 import { useSkills } from '@/components/SkillsProvider';
 import { templateExercises } from '@/lib/skills';
 import { supabase } from '@/lib/supabase';
-import { Exercise } from '@/lib/workouts';
+import { Exercise, Workout } from '@/lib/workouts';
+import { blockName, compositionName, parseIds } from '@/lib/blocks';
 import { Active, Mode, PR, Prior, SessionPayload, buildPayload, clearActive, clearActiveCloud, endRest, fetchPrior, holdAlertDue, isoDate, markHoldAlerted,
   pushActive, readActive, readMode, startActive, writeActive, writeMode } from '@/lib/session';
 import { alertUser, keepAwake, unlockAudio } from '@/lib/alerts';
@@ -26,9 +27,11 @@ function Train() {
   const [prior, setPrior] = useState<Record<string, Prior>>({});
   const [done, setDone] = useState<null | { p: SessionPayload; prs: PR[]; sync: 'synced' | 'pending'; error?: string }>(null);
   const [saving, setSaving] = useState(false);
-  const workout = sid ? null : workouts.find(w => w.id === wid) ?? null;
+  const wids = sid ? [] : parseIds(wid);                                       // /train?w=<id> or <id>,<id> (a combined day)
+  const blocks = useMemo(() => wids.map(id => workouts.find(w => w.id === id)).filter((w): w is Workout => !!w), [wid, workouts]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const combined = blocks.length > 1;
   const template = sid ? sk.templates.find(t => t.id === sid) ?? null : null;
-  const source = useMemo(() => (template ? templateExercises(sk, template) : workout?.exercises ?? []), [template, sk, workout]);   // a skill session's drills come with their skill/stage snapshot
+  const source = useMemo(() => (template ? templateExercises(sk, template) : blocks.flatMap(b => b.exercises.map(e => (combined ? { ...e, section: blockName(b.name) } : e)))), [template, sk, blocks, combined]);   // each exercise remembers its block (section) when blocks are combined   // a skill session's drills come with their skill/stage snapshot
 
   const apply = useCallback((f: (x: Active) => Active) => {
     if (!aRef.current) return; const n = f(aRef.current); aRef.current = n; setA(n); setNow(Date.now()); if (uid) writeActive(uid, n);   // setNow: redraw with a fresh clock so a just-started timer never shows stale time
@@ -71,13 +74,14 @@ function Train() {
     if (!template) return skReady ? <Shell><h1>Skill session not found</h1><p className="muted sec">It may have been deleted.</p><Link className="btn sec" href="/skills?tab=sessions">Back to skills</Link></Shell> : null;
     if (source.length === 0) return <Shell><h1>Setup required</h1><p className="muted sec">“{template.name}” has no drills yet.</p><Link className="btn primary sec" href={`/skill-session?id=${template.id}`}>Set up session</Link></Shell>;
   }
-  if (!sid && !workout) return <Shell><h1>Workout not found</h1><p className="muted sec">It may have been deleted.</p><Link className="btn sec" href="/">Back to Home</Link></Shell>;
-  if (!sid && workout && workout.exercises.length === 0) return <Shell><h1>Setup required</h1><p className="muted sec">“{workout.name}” has no exercises yet.</p><Link className="btn primary sec" href={`/workout?id=${workout.id}`}>Set up workout</Link></Shell>;
+  if (!sid && (blocks.length === 0 || blocks.length !== wids.length)) return <Shell><h1>Workout not found</h1><p className="muted sec">One of the workout blocks for this session no longer exists. Check your weekly structure.</p><Link className="btn primary sec" href="/onboarding">Edit weekly structure</Link><Link className="btn sec" href="/">Back to Home</Link></Shell>;
+  if (!sid && source.length === 0) return <Shell><h1>No exercises yet</h1><p className="muted sec">{blocks.length > 1 ? 'None of these workouts has exercises yet:' : 'This workout has no exercises yet:'} {compositionName(wids, workouts)}.</p>
+    <div className="stack sec">{blocks.map(b => <Link key={b.id} className="btn primary" href={`/workout?id=${b.id}`}>Add exercises to {blockName(b.name)}</Link>)}</div><Link className="btn sec" href="/">Back to Home</Link></Shell>;
   const scheduled = date && date === isoDate();
   const recent = Array.from(new Map(workouts.flatMap(w => w.exercises).map(e => [e.name.toLowerCase(), e] as const)).values()).slice(0, 8);
-  const title = template?.name ?? workout!.name;
+  const title = template?.name ?? compositionName(wids, workouts);
   return <Prepare title={title} when={scheduled ? (sid ? 'Today’s skill session' : 'Today’s workout') : (sid ? 'Unscheduled skill session' : 'Unscheduled workout')} initial={source} recent={recent} defaults={defaults} prior={prior} mode0={readMode()}
     onBack={() => router.back()}
-    onStart={(ex: Exercise[], mode: Mode) => { unlockAudio(); writeMode(mode); const n = startActive(ex, { name: title, workoutId: workout?.id ?? null, scheduledDate: scheduled ? date : null, mode, system: sid ? 'skill' : 'physique', templateId: sid || null }, Date.now()); aRef.current = n; setA(n); writeActive(uid, n); setNow(Date.now()); }} />;
+    onStart={(ex: Exercise[], mode: Mode) => { unlockAudio(); writeMode(mode); const n = startActive(ex, { name: title, workoutId: blocks[0]?.id ?? null, blockIds: sid ? undefined : blocks.map(b => b.id), scheduledDate: scheduled ? date : null, mode, system: sid ? 'skill' : 'physique', templateId: sid || null }, Date.now()); aRef.current = n; setA(n); writeActive(uid, n); setNow(Date.now()); }} />;
 }
 export default function Page() { return <Suspense fallback={null}><Train /></Suspense>; }

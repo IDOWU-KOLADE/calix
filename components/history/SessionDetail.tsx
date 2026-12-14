@@ -56,6 +56,7 @@ export default function SessionDetail({ s, onClose, onSaved }: { s: SessionRow; 
       {open && <div className="stack">
         {s.exercises.length === 0 && <p className="muted">No exercises were recorded in this session.</p>}
         {s.exercises.map(e => (<div key={e.id} className={'card ' + (s.system === 'skill' ? 'skill' : 'physique')} style={{ padding: 12 }}>
+          {e.section && (e.position === 0 || s.exercises[e.position - 1]?.section !== e.section) && <p className="chip" style={{ marginBottom: 6 }}>{e.section}</p>}
           <div className="row" style={{ justifyContent: 'space-between' }}><b style={{ wordBreak: 'break-word' }}>{e.skill ? `${e.skill} · ${e.name}` : e.name}</b><span className={'pill ' + (e.status === 'completed' ? 'ok' : e.status === 'skipped' ? 'skip' : 'partial')}>{e.status === 'completed' ? 'Done' : e.status === 'skipped' ? 'Skipped' : 'Not finished'}</span></div>
           {e.stage && <p className="muted" style={{ fontSize: 12 }}>Stage then: {e.stage}</p>}
           <div className="sets" role="table" aria-label={`${e.name} sets`}>

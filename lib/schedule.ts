@@ -6,17 +6,17 @@ import { DayStatus, System, addDays, isoDate } from './session';
 
 export type SlotKind = 'row' | 'override' | 'template' | 'rest';
 // One day of one system. kind: row = a saved session, override = a one-time move placed here, template = from the weekly routine, rest = nothing.
-export type Slot = { date: string; kind: SlotKind; status: DayStatus | null; name: string | null; ref: string | null; rowId: string | null; movedFrom: string | null; movable: boolean; locked: boolean; overridden: boolean };
-export type Content = { name: string; ref: string | null; movedFrom: string | null };         // a session; "rest" is represented by null
+export type Slot = { date: string; kind: SlotKind; status: DayStatus | null; name: string | null; ref: string | null; blocks: string[] | null; rowId: string | null; movedFrom: string | null; movable: boolean; locked: boolean; overridden: boolean };
+export type Content = { name: string; ref: string | null; movedFrom: string | null; blocks?: string[] | null };         // a session; "rest" is represented by null
 export type Change = { date: string; content: Content | null };
 export type Plan = { ok: true; kind: 'move' | 'swap' | 'shift'; changes: Change[] } | { ok: false; reason: string };
 export type Day = { date: string; slot: Slot; content: Content | null };
 
-export const parseSlots = (raw: any[]): Slot[] => raw.map(r => ({ date: r.date, kind: r.kind, status: r.status ?? null, name: r.name ?? null, ref: r.ref ?? null, rowId: r.row_id ?? null,
+export const parseSlots = (raw: any[]): Slot[] => raw.map(r => ({ date: r.date, kind: r.kind, status: r.status ?? null, name: r.name ?? null, ref: r.ref ?? null, blocks: Array.isArray(r.blocks) ? r.blocks : null, rowId: r.row_id ?? null,
   movedFrom: r.moved_from ?? null, movable: !!r.movable, locked: !!r.locked, overridden: !!r.overridden }));
 export const hasSession = (s: Slot) => s.kind !== 'rest';
 export const isClosed = (s: Slot) => s.kind === 'row' && (s.status === 'completed' || s.status === 'partial' || s.status === 'cancelled');
-export const contentOf = (s: Slot): Content | null => hasSession(s) ? { name: s.name ?? 'Session', ref: s.ref, movedFrom: s.movedFrom } : null;
+export const contentOf = (s: Slot): Content | null => hasSession(s) ? { name: s.name ?? 'Session', ref: s.ref, movedFrom: s.movedFrom, blocks: s.blocks } : null;
 // A session that moves keeps remembering the day it was ORIGINALLY planned for; back on that day it is no longer "moved".
 const relocate = (c: Content, from: string, to: string): Content => { const origin = c.movedFrom ?? from; return { ...c, movedFrom: origin === to ? null : origin }; };
 const sameContent = (a: Content | null, b: Content | null) => (a === null && b === null) || (!!a && !!b && a.name === b.name && a.ref === b.ref && a.movedFrom === b.movedFrom);
@@ -91,9 +91,9 @@ export const weekStartOf = (iso: string) => isoDate(addDays(new Date(iso + 'T00:
 
 // ---------- Supabase ----------
 export async function fetchScheduleWeek(db: SupabaseClient, system: System, startIso: string, todayIso: string): Promise<Slot[]> {
-  const { data, error } = await db.rpc('schedule_week', { p_system: system, p_start: startIso, p_today: todayIso }); if (error) throw error; return parseSlots(data as any[]);
+  const { data, error } = await db.rpc('schedule_week', { p_system: system, p_start: startIso, p_today: todayIso }); if (error) throw error; return parseSlots(data as any[]).map(x => (system === 'physique' && x.name ? { ...x, name: x.name.toUpperCase() } : x));      // workout names are always shown in UPPERCASE
 }
 export async function applyScheduleChanges(db: SupabaseClient, system: System, todayIso: string, changes: Change[], permanent: boolean): Promise<void> {
-  const p_changes = changes.map(c => ({ date: c.date, kind: c.content ? 'session' : 'rest', ref: c.content?.ref ?? null, name: c.content?.name ?? null, moved_from: permanent ? null : c.content?.movedFrom ?? null }));
+  const p_changes = changes.map(c => ({ date: c.date, kind: c.content ? 'session' : 'rest', ref: c.content?.ref ?? null, blocks: c.content?.blocks ?? null, name: c.content?.name ?? null, moved_from: permanent ? null : c.content?.movedFrom ?? null }));
   const { error } = await db.rpc('apply_schedule_changes', { p_system: system, p_today: todayIso, p_changes, p_permanent: permanent }); if (error) throw error;
 }

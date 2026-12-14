@@ -3,7 +3,7 @@
 import type { MType } from './workouts';
 export type Sys = 'physique' | 'skill';
 export type SetRow = { id: string; n: number; target: number | null; actual: number | null; done: boolean; edited: boolean; rest: number | null };
-export type ExRow = { id: string; name: string; type: MType; status: string; position: number; notes: string; skill: string | null; stage: string | null; skillRef: string | null; drillRef: string | null; rest: number | null; sets: SetRow[] };
+export type ExRow = { section?: string | null; id: string; name: string; type: MType; status: string; position: number; notes: string; skill: string | null; stage: string | null; skillRef: string | null; drillRef: string | null; rest: number | null; sets: SetRow[] };
 export type SessionStatus = 'completed' | 'partial' | 'cancelled';
 export type SessionRow = { id: string; system: Sys; name: string; status: SessionStatus; startedAt: string; endedAt: string | null; activeSeconds: number | null; notes: string; date: string; scheduledDate: string | null; rescheduledFrom: string | null; exercises: ExRow[] };
 export type DatedStatus = 'scheduled' | 'in_progress' | 'completed' | 'partial' | 'cancelled' | 'skipped';

@@ -27,6 +27,7 @@ export function ScheduleProvider({ children }: { children: React.ReactNode }) {
     try { const c = JSON.parse(localStorage.getItem(key(uid)) || 'null'); if (c && c.weekOf === isoDate(weekStart())) setEff({ physique: c.physique, skill: c.skill }); } catch {}
     void load(); const on = () => { void load(); }; window.addEventListener('online', on); return () => window.removeEventListener('online', on);
   }, [uid, load]);
+  useEffect(() => { const h = () => { void load(); }; window.addEventListener('calix:schedule-changed', h); return () => window.removeEventListener('calix:schedule-changed', h); }, [load]);   // the weekly structure or a workout block changed
   useEffect(() => { void load(); }, [week, skWeek, load]);        // a session was finished or created: re-read the real week
   return <C.Provider value={{ eff, refresh: load }}>{children}</C.Provider>;
 }

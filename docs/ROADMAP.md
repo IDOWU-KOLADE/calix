@@ -87,3 +87,10 @@ Profile -> Audio: mute, master volume, rest alert volume, hold alert volume, Tes
 - **Data**: Export my data (ZIP: JSON, CSV per table, readable training log), routine PDFs (zero-dependency generator `lib/pdf.ts`), Delete account (`delete_my_account`, the app removes avatar files first).
 - **Onboarding**: three skippable intro slides, then the compulsory weekly structure, then an optional `/setup` checklist.
 - **Not built**: Google sign-in (owner chose to skip). SMTP is configuration only (OWNER_SETUP step 6).
+
+
+## Phase 9 (built): workout blocks, combined sessions, immediate routine updates
+- **Blocks**: a workout is a reusable block (names UPPERCASE). The weekly structure is an ordered list of block ids per day (`weekly_plan_blocks`, migration 010); `weekly_plan.workout_id` mirrors the first block for older app versions. The structure editor only offers saved blocks that have exercises (autocomplete, `+` to add the next, remove, reorder) and never creates a workout.
+- **Combined session**: one scheduled session named `LEG A + CORE A`, one workout screen with a section per block; each saved exercise stores its section as text.
+- **Stale-session fix**: `refresh_unstarted` rewrites every dated row from today forward, only when it is unstarted, not moved on purpose, has no one-time override, is not linked to a saved session and is not running (a row for a day that is now rest is removed). Future days without a row are read live from the routine. It runs when the structure is saved and on every load.
+- **Unchanged on purpose**: moves, swaps and Insert and shift stay within one Monday to Sunday week; completed/partial/cancelled sessions are never rewritten; a running workout is frozen; Train again records a separate session.

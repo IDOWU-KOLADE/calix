@@ -9,13 +9,13 @@ export type System = 'physique' | 'skill';
 // Snapshot of the skill context a drill was trained in. Saved WITH the finished session, so later edits to the skill never change history.
 export type SkillRef = { skillId: string; skillName: string; stageName: string; drillId: string };
 export type SetState = { target: number; actual: number | null; done: boolean; edited: boolean };
-export type ExState = { id: string; name: string; type: MType; rest: number | null; info: string; note: string; skipped: boolean; sets: SetState[]; skill?: SkillRef };
+export type ExState = { id: string; name: string; type: MType; rest: number | null; info: string; note: string; skipped: boolean; sets: SetState[]; skill?: SkillRef; section?: string };
 // Rest: running when endsAt !== null; frozen (paused) when endsAt === null, with `left` ms remaining. held says who froze it.
 export type Rest = { endsAt: number | null; left: number; held: 'session' | 'user' | null; kind: 'set' | 'exercise'; next: number | null; label: string };
 // Hold stopwatch: running when startedAt !== null; accum = ms already counted before the last (re)start.
 export type Hold = { ex: number; set: number; startedAt: number | null; accum: number; alerted: boolean };
 export type Active = {
-  v: 1; system?: System; templateId?: string | null; clientId: string; workoutId: string | null; scheduledDate: string | null; localDate: string; name: string; mode: Mode;
+  v: 1; system?: System; templateId?: string | null; blockIds?: string[]; clientId: string; workoutId: string | null; scheduledDate: string | null; localDate: string; name: string; mode: Mode;
   startedAt: number; pausedAt: number | null; pausedMs: number; cur: number; exercises: ExState[];
   rest: Rest | null; hold: Hold | null; notes: string; updatedAt: number;
 };
@@ -32,11 +32,11 @@ export function fmtClock(ms: number) {
 }
 
 // ---------- building ----------
-export function startActive(exercises: (Exercise & { skill?: SkillRef })[], o: { name: string; workoutId: string | null; scheduledDate: string | null; mode: Mode; system?: System; templateId?: string | null }, now: number): Active {
+export function startActive(exercises: (Exercise & { skill?: SkillRef; section?: string })[], o: { name: string; workoutId: string | null; blockIds?: string[]; scheduledDate: string | null; mode: Mode; system?: System; templateId?: string | null }, now: number): Active {
   return {
-    v: 1, system: o.system ?? 'physique', templateId: o.templateId ?? null, clientId: newId(), workoutId: o.workoutId, scheduledDate: o.scheduledDate, localDate: isoDate(new Date(now)), name: o.name, mode: o.mode,
+    v: 1, system: o.system ?? 'physique', templateId: o.templateId ?? null, blockIds: o.blockIds, clientId: newId(), workoutId: o.workoutId, scheduledDate: o.scheduledDate, localDate: isoDate(new Date(now)), name: o.name, mode: o.mode,
     startedAt: now, pausedAt: null, pausedMs: 0, cur: 0, rest: null, hold: null, notes: '', updatedAt: now,
-    exercises: exercises.map(e => ({ id: newId(), name: e.name, type: e.type, rest: e.rest, info: e.notes, note: '', skipped: false, skill: e.skill,
+    exercises: exercises.map(e => ({ id: newId(), name: e.name, type: e.type, rest: e.rest, info: e.notes, note: '', skipped: false, skill: e.skill, section: e.section,
       sets: e.sets.map(t => ({ target: t, actual: null, done: false, edited: false })) })),
   };
 }
@@ -143,18 +143,18 @@ export const markHoldAlerted = (a: Active): Active => (a.hold ? { ...a, hold: { 
 // ---------- saving ----------
 export type SessionStatus = 'completed' | 'partial' | 'cancelled';
 export type SessionPayload = {
-  system?: System; template_id?: string | null; client_id: string; name: string; workout_id: string | null; scheduled_date: string | null; local_date: string;
+  system?: System; template_id?: string | null; client_id: string; name: string; workout_id: string | null; block_ids?: string[]; scheduled_date: string | null; local_date: string;
   started_at: string; ended_at: string; active_seconds: number; status: SessionStatus; notes: string;
-  exercises: { skill_id?: string; skill_name?: string; stage_name?: string; drill_ref?: string; position: number; name: string; type: MType; status: 'completed' | 'incomplete' | 'skipped'; rest: number | null; notes: string;
+  exercises: { section?: string; skill_id?: string; skill_name?: string; stage_name?: string; drill_ref?: string; position: number; name: string; type: MType; status: 'completed' | 'incomplete' | 'skipped'; rest: number | null; notes: string;
     sets: { n: number; target: number; actual: number | null; completed: boolean; edited: boolean }[] }[];
 };
 export type PR = { skill?: string | null; name: string; type: string; value: number; previous: number };
 export function buildPayload(a: Active, status: SessionStatus, now: number): SessionPayload {
   return {
-    system: a.system ?? 'physique', template_id: a.templateId ?? null, client_id: a.clientId, name: a.name, workout_id: a.workoutId, scheduled_date: a.scheduledDate, local_date: a.localDate,
+    system: a.system ?? 'physique', template_id: a.templateId ?? null, client_id: a.clientId, name: a.name, workout_id: a.workoutId, block_ids: a.blockIds, scheduled_date: a.scheduledDate, local_date: a.localDate,
     started_at: new Date(a.startedAt).toISOString(), ended_at: new Date(now).toISOString(), active_seconds: Math.round(elapsedMs(a, now) / 1000), status, notes: a.notes.trim(),
     exercises: a.exercises.map((e, position) => ({
-      position, name: e.name, type: e.type, rest: e.rest, notes: e.note.trim(),
+      position, name: e.name, type: e.type, rest: e.rest, notes: e.note.trim(), ...(e.section ? { section: e.section } : {}),
       ...(e.skill ? { skill_id: e.skill.skillId, skill_name: e.skill.skillName, stage_name: e.skill.stageName, drill_ref: e.skill.drillId } : {}),
       status: exDone(e) ? 'completed' : e.skipped && setsDone(e) === 0 ? 'skipped' : 'incomplete',
       sets: e.sets.map((s, k) => ({ n: k + 1, target: s.target, actual: s.done ? s.actual : null, completed: s.done, edited: s.edited })) })),
@@ -220,11 +220,12 @@ export async function materialize(db: SupabaseClient, today: string) {
   const { error } = await db.rpc('materialize_physique', { p_today: today }); if (error) throw error;
 }
 export type DayStatus = 'scheduled' | 'in_progress' | 'completed' | 'partial' | 'cancelled' | 'skipped';
-export type WeekMap = Record<string, { status: DayStatus; name: string; workoutId: string | null; templateId?: string | null }>;     // keyed by yyyy-mm-dd
+export type WeekMap = Record<string, { status: DayStatus; name: string; workoutId: string | null; templateId?: string | null; blocks?: string[] | null }>;     // keyed by yyyy-mm-dd
 export async function fetchWeek(db: SupabaseClient, from: string, to: string, system: System = 'physique'): Promise<WeekMap> {
-  const { data, error } = await db.from('scheduled_sessions').select('session_date,status,name,workout_id,skill_template_id').eq('system', system).gte('session_date', from).lte('session_date', to);
-  if (error) throw error;
-  const m: WeekMap = {}; for (const r of data as any[]) m[r.session_date] = { status: r.status, name: r.name, workoutId: r.workout_id, templateId: r.skill_template_id };
+  let q = await db.from('scheduled_sessions').select('session_date,status,name,workout_id,skill_template_id,block_ids').eq('system', system).gte('session_date', from).lte('session_date', to);
+  if (q.error) q = await db.from('scheduled_sessions').select('session_date,status,name,workout_id,skill_template_id').eq('system', system).gte('session_date', from).lte('session_date', to) as any;   // migration 010 not run yet
+  const { data, error } = q; if (error) throw error;
+  const m: WeekMap = {}; for (const r of data as any[]) m[r.session_date] = { status: r.status, name: r.name, workoutId: r.workout_id, templateId: r.skill_template_id, blocks: r.block_ids ?? null };
   return m;
 }
 export type Snapshot = { sessionsThisWeek: number; recentPR: { name: string; value: number; type: string; date: string } | null };

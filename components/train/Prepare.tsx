@@ -33,7 +33,9 @@ export default function Prepare({ title, when, initial, recent, defaults, prior,
     <div className="sec"><h2>Exercises</h2>
       {ex.length === 0 && <p className="muted" style={{ marginTop: 6 }}>No exercises. Add at least one to start.</p>}
       <div className="stack" style={{ marginTop: 8 }}>
-        {ex.map((e, i) => (<div className="card physique" key={e.id}>
+        {ex.map((e, i) => (<div key={e.id} className="stack" style={{ gap: 8 }}>
+          {e.section && (i === 0 || ex[i - 1].section !== e.section) && <h2 className="chip" style={{ alignSelf: 'flex-start', marginTop: i === 0 ? 0 : 8 }}>{e.section}</h2>}
+          <div className="card physique">
           <h2 style={{ wordBreak: 'break-word' }}>{i + 1}. {e.name}</h2>
           {(e as any).skill && <p className="muted" style={{ fontSize: 13 }}>{(e as any).skill.skillName}{(e as any).skill.stageName ? ` · ${(e as any).skill.stageName}` : ''}</p>}
           <p className="muted" style={{ fontSize: 13 }}>{summary(e)} · rest {e.rest ?? defaults.set}s{e.rest === null ? ' (default)' : ''}</p>
@@ -43,7 +45,7 @@ export default function Prepare({ title, when, initial, recent, defaults, prior,
             <button className="iconbtn" aria-label={`Move ${e.name} up`} disabled={i === 0} onClick={() => move(i, -1)}><ChevronUp size={18} strokeWidth={1.5} /></button>
             <button className="iconbtn" aria-label={`Move ${e.name} down`} disabled={i === ex.length - 1} onClick={() => move(i, 1)}><ChevronDown size={18} strokeWidth={1.5} /></button>
             <button className="iconbtn" aria-label={`Edit ${e.name}`} onClick={() => setSheet({ index: i })}><Pencil size={18} strokeWidth={1.5} /></button>
-            <button className="iconbtn" aria-label={`Remove ${e.name}`} onClick={() => setEx(x => x.filter((_, j) => j !== i))}><Trash2 size={18} strokeWidth={1.5} /></button></div></div>))}
+            <button className="iconbtn" aria-label={`Remove ${e.name}`} onClick={() => setEx(x => x.filter((_, j) => j !== i))}><Trash2 size={18} strokeWidth={1.5} /></button></div></div></div>))}
         <button className="btn" onClick={() => setSheet({ index: null })} disabled={ex.length >= 40}><Plus size={18} strokeWidth={1.5} /> Add exercise</button></div></div>
     <button className="btn primary sec" style={{ height: 56 }} disabled={ex.length === 0} onClick={() => onStart(ex, mode)}><Play size={18} strokeWidth={1.5} /> Start workout</button>
     {sheet && <ExerciseSheet initial={sheet.index === null ? null : ex[sheet.index]} recent={recent} defaults={defaults} onClose={() => setSheet(null)}
