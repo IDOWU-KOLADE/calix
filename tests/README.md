@@ -43,3 +43,6 @@ Phase 6 additions:
 - `npx tsx tests/blocks.test.ts` (autocomplete, `+`, validation, rename-proof routine, uppercase) and `tests/combined.test.ts` (one session, sections kept). `npm test` runs all unit tests.
 - `tests/db_phase9.sql`: migration 010 (routine saves, immediate refresh of unstarted sessions, completed/active/moved sessions untouched, deleting a block, sections in history, two-user and signed-out checks, permanent swap). NOT RUN by the author (no PostgreSQL available).
 - `tests/e2e_phase9/`: browser check of the weekly-structure editor (Playwright + esbuild with stubs, as in e2e_phase8). Paths inside are from the author's sandbox.
+
+## Routine PDF (day-by-day)
+- `npx tsx tests/pdf_routine.test.ts` builds sample PDFs (one block, two, three, four combined blocks, rest days, a block reused on several days, long notes) into /tmp/routine_pdf; then `python3 tests/pdf_check.py` (needs `pypdf`) reads the PDF back and checks every day's headings, sections and exercises in order, that no exercise is split across a page, and that no workout library section remains.

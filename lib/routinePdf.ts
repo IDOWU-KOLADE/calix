@@ -1,7 +1,7 @@
 // Routine PDFs: the CURRENT saved routine only (weekly structure, workouts, skill progression, skill sessions). No history, records, journal or measurements ever go in here.
 import { Pdf } from './pdf';
 import { DAY_NAMES, WeeklyRoutine } from './routine';
-import { Exercise, MTYPES, Workout, MType } from './workouts';
+import { Exercise, MTYPES, Workout, MType, findByName, upperName } from './workouts';
 import { SkillData, currentStage, findDrill } from './skills';
 
 const label = (t: MType) => MTYPES.find(m => m.value === t)?.label ?? t;
@@ -11,38 +11,69 @@ const restText = (r: number | null) => (r === null ? 'default rest' : `${r} s re
 const stamp = () => new Date().toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' });
 const newDoc = (title: string) => new Pdf(title, `CALIX  |  ${title}  |  ${stamp()}`);
 
+const targetsText = (e: Exercise) => e.sets.map((s, i) => `Set ${i + 1}: ${val(s, e.type)}`).join('     ');
+const exInfo = (e: Exercise) => `${label(e.type)}  |  ${e.sets.length} ${e.sets.length === 1 ? 'set' : 'sets'}  |  ${restText(e.rest)}`;
 function exerciseBlock(d: Pdf, n: number, e: Exercise) {
   d.h3(`${n}. ${e.name}`);
-  d.muted(`${label(e.type)}  |  ${e.sets.length} ${e.sets.length === 1 ? 'set' : 'sets'}  |  ${restText(e.rest)}`, 12);
-  d.row('Targets', e.sets.map((s, i) => `Set ${i + 1}: ${val(s, e.type)}`).join('   '), 70);
+  d.muted(exInfo(e), 12);
+  d.row('Targets', targetsText(e), 70);
   if (e.notes.trim()) d.row('Notes', e.notes.trim(), 70);
   d.gap(5);
 }
 function workoutBlock(d: Pdf, w: Workout, days: string[]) {
-  d.h2(w.name);
+  d.h2(upperName(w.name));
   if (days.length) d.muted(`Scheduled: ${days.join(', ')}`);
   if (w.notes.trim()) d.para(w.notes.trim(), { size: 10.5, after: 4 });
   if (!w.exercises.length) d.muted('No exercises added yet.');
   w.exercises.forEach((e, i) => exerciseBlock(d, i + 1, e));
 }
 
-// scope 'all' = weekly structure + every workout; otherwise one workout id.
+// ---- Day-by-day plan: the weekly structure RESOLVED into the actual exercises (nothing is invented) ----
+export type DaySection = { name: string; notes: string; exercises: Exercise[] };
+export type DayPlan = { index: number; day: string; rest: boolean; title: string; sections: DaySection[]; missing: string };
+export function buildDayPlan(routine: WeeklyRoutine | null, workouts: Workout[]): DayPlan[] {
+  return DAY_NAMES.map((day, index) => {
+    const d = routine?.[index];
+    if (!d || d.kind === 'rest') return { index, day, rest: true, title: 'REST', sections: [], missing: '' };
+    const ids = d.blocks?.length ? d.blocks : [findByName(workouts, d.name)?.id].filter((x): x is string => !!x);     // older saved weeks have names only
+    const blocks = ids.map(id => workouts.find(w => w.id === id)).filter((w): w is Workout => !!w);
+    const sections = blocks.map(w => ({ name: upperName(w.name), notes: w.notes, exercises: w.exercises }));          // same order as the weekly structure; exercises in their saved order
+    return { index, day, rest: false, title: sections.length ? sections.map(x => x.name).join(' + ') : upperName(d.name), sections, missing: sections.length ? '' : d.name };
+  });
+}
+const exHeight = (d: Pdf, n: number, e: Exercise) => d.hPara(`${n}. ${e.name}`, { size: 11.5, bold: true, after: 1 }) + d.hPara(exInfo(e), { size: 9.5, indent: 12, after: 1 }) + d.hRow(targetsText(e), 70) + (e.notes.trim() ? d.hRow(e.notes.trim(), 70) : 0) + 5;
+const planHeight = (d: Pdf, p: DayPlan) => 34 + d.hPara(p.title, { size: 12.5, bold: true, after: 4 }) + (p.rest ? 20 : p.sections.reduce((h, s, si) => h + (p.sections.length > 1 ? 22 : 0) + (s.notes.trim() ? d.hPara(s.notes.trim(), { size: 9.5, after: 1 }) : 0)
+  + (s.exercises.length ? s.exercises.reduce((n, e, i) => n + exHeight(d, i + 1, e), 0) : 18), 0) + 14);
+
+// scope 'all' = weekly overview + the full exercises of EVERY training day; otherwise one workout id.
 export function physiquePdf(routine: WeeklyRoutine | null, workouts: Workout[], scope: 'all' | string): Uint8Array {
   const only = scope === 'all' ? null : workouts.find(w => w.id === scope) ?? null;
   const d = newDoc(only ? `Workout: ${only.name}` : 'Physique routine');
   if (only) {
-    d.h1(only.name); d.muted('Physique workout');
-    const days = routine ? routine.map((x, i) => (x.kind === 'workout' && x.name.toLowerCase() === only.name.toLowerCase() ? DAY_NAMES[i] : '')).filter(Boolean) : [];
+    d.h1(upperName(only.name)); d.muted('Physique workout');
+    const days = routine ? routine.map((x, i) => (x.kind === 'workout' && x.blocks?.includes(only.id) ? DAY_NAMES[i] : '')).filter(Boolean) : [];
     workoutBlock(d, only, days); return d.build();
   }
-  d.h1('Physique routine'); d.muted('Weekly structure and workouts, as saved in CALIX');
-  d.h2('Weekly structure');
-  DAY_NAMES.forEach((n, i) => { const x = routine?.[i]; d.row(n, x?.kind === 'workout' ? x.name : 'Rest day'); });
-  const shown = new Set<string>();
-  const order = [...(routine ?? []).flatMap(x => (x.kind === 'workout' ? [x.name.toLowerCase()] : [])), ...workouts.map(w => w.name.toLowerCase())];
-  for (const key of order) {
-    if (shown.has(key)) continue; shown.add(key); const w = workouts.find(x => x.name.toLowerCase() === key); if (!w) continue;
-    workoutBlock(d, w, routine ? routine.map((x, i) => (x.kind === 'workout' && x.name.toLowerCase() === key ? DAY_NAMES[i] : '')).filter(Boolean) : []);
+  const plan = buildDayPlan(routine, workouts);
+  d.h1('Physique routine'); d.muted('Your weekly training plan, with the exact exercises for every day');
+  d.h2('Week at a glance');
+  plan.forEach(p => d.row(p.day, p.rest ? 'REST' : p.title));
+  d.gap(6); d.muted('Each training day below lists its exercises in the order of your weekly structure. Blocks that appear on several days are listed in full on each of those days.');
+  for (const p of plan) {
+    if (p.rest) { d.keep(planHeight(d, p)); d.gap(10); d.dayBar(p.day.toUpperCase(), 'REST DAY', 'REST'); d.muted('Rest day. No exercises.'); d.gap(6); continue; }
+    d.gap(12); d.keep(planHeight(d, p));                                                        // keep a whole day on one page when it fits
+    const first = p.sections[0]?.exercises[0];
+    if (d.usable() < planHeight(d, p) && first) d.keep(34 + d.hPara(p.title, { size: 12.5, bold: true, after: 4 }) + 22 + exHeight(d, 1, first));   // long day: at least the heading and the first exercise stay together
+    d.dayBar(p.day.toUpperCase(), 'TRAINING DAY', p.title); d.contLabel = `${p.day.toUpperCase()}: ${p.title} (continued)`;       // if the day runs onto another page, that page says which day it is
+    if (p.missing) { d.muted(`The workout “${p.missing}” could not be found in your saved workouts, so no exercises can be listed. Check your weekly structure.`); d.contLabel = ''; continue; }
+    p.sections.forEach((s, si) => {
+      if (p.sections.length > 1) { const f = s.exercises[0]; d.keep(22 + (f ? exHeight(d, 1, f) : 18)); d.sectionBar(`SECTION ${si + 1}: ${s.name}`); }
+      if (s.notes.trim()) d.muted(s.notes.trim());
+      if (!s.exercises.length) d.muted('No exercises added to this workout yet.', 12);
+      s.exercises.forEach((e, i) => { d.keep(exHeight(d, i + 1, e)); exerciseBlock(d, i + 1, e); });            // an exercise is never split across two pages
+      d.gap(4);
+    });
+    d.contLabel = '';
   }
   return d.build();
 }

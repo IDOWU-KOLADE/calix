@@ -1,4 +1,17 @@
-# CALIX Phase 9 delivery (revision 3): workout blocks, combined sessions, schedule sync
+# CALIX Phase 9 delivery (revision 4): workout blocks, combined sessions, schedule sync, day-by-day routine PDF
+
+## Revision 4: Routine PDF is now a practical day-by-day training document
+**Problem:** the PDF showed the weekly schedule and then a separate list of saved workouts, so you had to combine the blocks yourself.
+**Now (Profile > Your data > Routine PDF > "Whole physique routine"):**
+1. **Week at a glance**: each day and its blocks (`MONDAY  LEG A + CORE A`), REST for rest days.
+2. **Every day in full**: a heading bar per day (`MONDAY  TRAINING DAY`), the full name of the day, then `SECTION 1: LEG A`, `SECTION 2: CORE A`... in exactly the order of your weekly structure. Under each section the exercises in their saved order with measurement type, number of sets, the target of every set (reps or hold seconds), rest (or "default rest"), and the exercise's notes; a block's own notes appear under its section. A single-block day lists its exercises directly (no section bar).
+3. **Rest days**: a "REST DAY" bar and "Rest day. No exercises." No exercise list.
+4. **Reused blocks**: listed in full again under each day that uses them.
+5. **No workout library section.** Nothing is invented: exercises, sets and notes come only from your saved workouts; a day whose workout cannot be found says so instead of guessing.
+6. **Readability**: a day is kept on one page when it fits; otherwise at least the day heading and its first exercise stay together; an exercise is never split across two pages; a page that continues a day is labelled `SATURDAY: ... (continued)`. Same CALIX look (dark bars, lime accents).
+The single-workout, skill progression and skill training PDFs are unchanged (the single-workout title is now uppercase like everywhere else).
+Files: `lib/pdf.ts` (page-keeping helpers, day/section bars), `lib/routinePdf.ts` (day plan builder + new layout), `components/ProfileExtras.tsx` (one label), `tests/pdf_routine.test.ts`, `tests/pdf_check.py`, `tests/run-unit.js`, `tests/README.md`. Scheduling, workout data and the database are untouched.
+**Executed here and PASSED:** `tests/pdf_routine.test.ts` (9 checks on the resolved plan: one block, two, three and four blocks, rest days, PUSH A reused on two days and CORE A on three, block and exercise order, older name-only data, unknown workout lists nothing) and `tests/pdf_check.py` (reads the generated 6-page PDF back: all 7 day headings in order; every day's sections and exercises present in the right order; rest days have no exercises; real details present (sets, hold seconds, rest, notes); no exercise cut off at a page end; continued label only where a day spans pages; no library section; reused blocks repeated under each day). I also opened and looked at the rendered pages. The Profile "Download PDF" button was also run in Chromium with sample data (it produced `calix-physique-routine.pdf` with no page errors). **Not executed:** downloading or sharing the PDF on a real phone, and generating it from your live saved routine.
 
 ## Revision 3: Enter-key fix in the weekly-structure editor (only change)
 **Bug:** with a block already selected, typing its exact name and pressing Enter could add a *different* block (for example typing LEG A when LEG AB exists picked LEG AB), and an exact match to an empty block did the same.

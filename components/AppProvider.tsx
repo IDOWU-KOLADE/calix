@@ -12,6 +12,7 @@ import { Units } from '@/lib/stats';
 import { readUnits, writeUnits, fetchUnits, saveUnits, clearTableCaches } from '@/lib/tables';
 import { clearTrainCache } from '@/lib/training';
 import { resolveRoutine } from '@/lib/blocks';
+import { readActive } from '@/lib/session';
 import AuthScreen from './AuthScreen';
 import { Brand } from './Shell';
 

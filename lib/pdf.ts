@@ -11,13 +11,15 @@ const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replac
 const n2 = (n: number) => n.toFixed(2);
 
 export class Pdf {
-  pages: string[][] = []; private cur: string[] = []; y = 0; readonly margin = 48; readonly cw = W - 96; title: string; footer: string;
+  pages: string[][] = []; private cur: string[] = []; y = 0; contLabel = '';     // contLabel: printed at the top of a page when a day continues onto it
+  readonly margin = 48; readonly cw = W - 96; title: string; footer: string;
   constructor(title: string, footer: string) { this.title = title; this.footer = footer; this.newPage(); }
   newPage() { if (this.cur.length || this.pages.length) this.pages.push(this.cur); this.cur = []; this.y = H - this.margin - 8; if (this.pages.length === 0) { /* first page */ } this.header(); }
   private header() {
     this.rect(0, H - 52, W, 52, '#0C0D0F');
     this.text('CALI', this.margin, H - 33, 18, true, '#FFFFFF'); this.text('X', this.margin + width('CALI', 18, true) + 1, H - 33, 18, true, '#C6F432');
     const r = clean(this.title); this.text(r, W - this.margin - width(r, 10), H - 31, 10, false, '#B8BDC6'); this.y = H - 52 - 34;
+    if (this.contLabel) { this.text(this.contLabel, this.margin, this.y + 6, 10, true, '#5B616B'); this.y -= 14; }
   }
   rect(x: number, y: number, w: number, h: number, color: string) { const [r, g, b] = hex(color); this.cur.push(`${n2(r)} ${n2(g)} ${n2(b)} rg ${n2(x)} ${n2(y)} ${n2(w)} ${n2(h)} re f`); }
   line(x1: number, y1: number, x2: number, y2: number, color = '#D5D8DE', w = 0.6) { const [r, g, b] = hex(color); this.cur.push(`${n2(r)} ${n2(g)} ${n2(b)} RG ${w} w ${n2(x1)} ${n2(y1)} m ${n2(x2)} ${n2(y2)} l S`); }
@@ -42,6 +44,25 @@ export class Pdf {
     const size = o.size ?? 11, lead = o.lead ?? size * 1.4, ind = o.indent ?? 0, lines = this.wrap(s, size, !!o.bold, this.cw - ind);
     for (const l of lines) { this.need(lead); this.text(l, this.margin + ind, this.y, size, !!o.bold, o.color); this.y -= lead; }
     this.y -= o.after ?? 0;
+  }
+  // --- measuring (mirrors the drawing code below so a block can be kept together on one page) ---
+  usable() { return H - 52 - 34 - this.margin - 24; }                       // text height of a fresh page
+  remaining() { return this.y - (this.margin + 24); }
+  hPara(s: string, o: { size?: number; bold?: boolean; indent?: number; lead?: number; after?: number } = {}) { const size = o.size ?? 11; return this.wrap(s, size, !!o.bold, this.cw - (o.indent ?? 0)).length * (o.lead ?? size * 1.4) + (o.after ?? 0); }
+  hRow(text: string, labelW = 92) { return Math.max(1, this.wrap(text, 10.5, false, this.cw - labelW - 6).length) * 14.5; }
+  keep(h: number) { if (h <= this.usable() && h > this.remaining()) this.newPage(); }   // start a new page if this whole block would not fit in what is left
+  // day heading: dark band with the day, and what it is (TRAINING / REST), then the full name of the day's workout
+  dayBar(day: string, tag: string, title: string) {
+    this.need(34 + this.hPara(title, { size: 12.5, bold: true, after: 4 }));
+    this.rect(this.margin, this.y - 9, this.cw, 27, '#15171B');
+    this.text(day, this.margin + 12, this.y, 13, true, '#FFFFFF');
+    this.text(tag, this.margin + this.cw - 12 - width(tag, 9.5, true), this.y + 1, 9.5, true, '#C6F432');
+    this.y -= 30; this.para(title, { size: 12.5, bold: true, after: 4 });
+  }
+  // section heading inside a combined day: a lime marker bar and "SECTION n: BLOCK"
+  sectionBar(label: string) {
+    this.need(24); this.rect(this.margin, this.y - 4, 3.5, 17, '#C6F432');
+    this.text(label, this.margin + 11, this.y, 11.5, true, '#15171B'); this.y -= 22;
   }
   h1(s: string) { this.need(40); this.para(s, { size: 22, bold: true, after: 4 }); }
   h2(s: string) { this.need(46); this.gap(8); this.line(this.margin, this.y + 4, W - this.margin, this.y + 4); this.gap(10); this.para(s, { size: 14, bold: true, after: 3 }); }

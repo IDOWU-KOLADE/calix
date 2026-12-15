@@ -82,7 +82,7 @@ export function DataCard() {
     <p className="muted" style={{ fontSize: 13 }}>Your current saved routine only: names, sets, targets, rest and notes. No history, journal or measurements.</p>
     <label htmlFor="pdfscope" className="muted">What to include</label>
     <select id="pdfscope" className="txtinp" value={scope} onChange={e => setScope(e.target.value)}>
-      <option value="physique:all">Whole physique routine (week and all workouts)</option>
+      <option value="physique:all">Whole physique routine (week overview + every day's exercises)</option>
       {workouts.map(w => <option key={w.id} value={`physique:${w.id}`}>Workout: {w.name}</option>)}
       <option value="skill:progression">Skill progression (stages and drills)</option><option value="skill:sessions">Skill training (sessions and schedule)</option></select>
     <div className="row"><button className="btn grow" onClick={() => pdf('download')}><Download size={18} strokeWidth={1.5} /> Download PDF</button>{canShare && <button className="btn grow" onClick={() => pdf('share')}><Share2 size={18} strokeWidth={1.5} /> Share</button>}</div>
