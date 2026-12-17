@@ -39,4 +39,20 @@ ok('MONDAY: PUSH A (continued)' not in full, 'a day that fits on one page has no
 # the library listing must be gone: a workout block appears only under the days that use it
 ok(full.count('Push accessory 1') == 1 and full.count('Pull accessory 1') == 1, 'a block used once is listed once (no separate library section)')
 ok(full.count('Squats') == 2 and full.count('Hanging Leg Raises') == 3, 'reused blocks are repeated in full under each day (LEG A on 2 days, CORE A on 3 days)')
+# ---- titles: user with a saved name, and without ----
+def first(f): return PdfReader(f'/tmp/routine_pdf/{f}.pdf')
+def txt(f): t = first(f).pages[0].extract_text(); return t
+def info(f): return first(f).metadata.title
+for tag, nm in (('named', 'SKOLADE'), ('mixed', 'Ada Lovelace-Okafor')):
+    for f, cat in (('phys', 'Physique Routine'), ('skprog', 'Skills Routine'), ('sktrain', 'Skills Routine')):
+        want = f"{nm}'s {cat}"; t = txt(f'{tag}_{f}')
+        ok(want in t.split('\n')[0] + '\n' + t.split('\n')[1] and info(f'{tag}_{f}') == want and want in PdfReader(f'/tmp/routine_pdf/{tag}_{f}.pdf').pages[-1].extract_text(), f'{tag}: {f} PDF titled "{want}" (header, heading, footer, document title)')
+    want = f"{nm}'s Workout Routine"; t = txt(f'{tag}_one')
+    ok(want in t and 'LEG A' in t and info(f'{tag}_one') == want, f'{tag}: single-workout PDF titled "{want}" and still shows the workout')
+for tag in ('none', 'blank'):
+    ok(info(f'{tag}_phys') == 'Physique routine' and info(f'{tag}_skprog') == 'Skill progression' and info(f'{tag}_sktrain') == 'Skill training' and info(f'{tag}_one') == 'Workout: LEG A' and "'s " not in txt(f'{tag}_phys').split('\n')[1], f'{tag}: generic titles are unchanged')
+# the day-by-day breakdown is identical with and without a name (only the title differs)
+a = PdfReader('/tmp/routine_pdf/named_phys.pdf'); b = PdfReader('/tmp/routine_pdf/none_phys.pdf')
+strip = lambda r: '\n'.join(p.extract_text() for p in r.pages).replace("SKOLADE's Physique Routine", 'T').replace('Physique routine', 'T')
+ok(len(a.pages) == len(b.pages) and strip(a).count('SECTION') == strip(b).count('SECTION') and strip(a).count('TRAINING DAY') == strip(b).count('TRAINING DAY') == 5, 'day-by-day content unchanged by the name (same pages, same days, same sections)')
 print('FAILED' if bad else 'ALL PASSED'); sys.exit(1 if bad else 0)

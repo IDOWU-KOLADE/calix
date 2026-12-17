@@ -165,3 +165,54 @@ summary{list-style:none}summary::-webkit-details-marker{display:none}
 .dots{display:flex;gap:6px;justify-content:center}.dots i{width:8px;height:8px;border-radius:50%;background:var(--border)}.dots i.on{background:var(--accent-text)}
 .steprow{display:flex;gap:12px;align-items:flex-start}.steprow .n{flex:none;width:28px;height:28px;border-radius:50%;border:1px solid var(--accent-text);color:var(--accent-text);display:grid;place-items:center;font-weight:700}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* ---- Training screen: clear TARGET vs ACTUAL, big touch targets. New class names on purpose: the old shared ".setrow" rule (a 3-column grid made for the
+   exercise editor) overrode the active-set layout and squashed it. Nothing here touches the Phase 1-9 visual identity (same colours, radius, accent). ---- */
+.tbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:60px;height:60px;padding:0 4px;border-radius:12px;border:1px solid var(--border);background:transparent;color:var(--text);font:inherit;font-size:12px;font-weight:600;cursor:pointer;flex:none}
+.tbtn:disabled{opacity:.4;cursor:not-allowed}
+.a-progress{font-size:14px;color:var(--muted);text-align:center;margin-top:4px}
+.a-rest{margin-top:10px;padding:14px}
+.a-rb{height:52px;padding:0 8px;font-size:14px}
+.a-ex{margin-top:12px;padding:16px}
+.a-note{font-size:15px}
+.a-sub{color:var(--muted);font-size:14px}
+.a-cap{font-size:12px;letter-spacing:.08em;font-weight:700;color:var(--muted);text-transform:uppercase}
+.a-cap.lime{color:var(--accent-text)}
+.a-row{display:flex;align-items:center;gap:12px;padding:10px 14px;min-height:60px;border:1px solid var(--border);border-radius:12px;background:var(--surface2);color:var(--text);font:inherit;width:100%}
+.a-row.done{border-color:transparent}
+.a-row.todo{background:transparent;opacity:.8}
+.a-listrow{cursor:pointer;min-height:64px}.a-listrow[aria-current=true]{border-color:var(--accent-text)}
+.a-tick{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--accent);color:var(--on-accent)}
+.a-tick.off{background:transparent;border:2px solid var(--border)}
+.a-did{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}.a-did b{font-size:20px}
+.a-edit{width:48px;height:48px;border-radius:12px;border:1px solid var(--border);background:transparent;color:var(--text);display:grid;place-items:center;cursor:pointer;flex:none}
+.a-current{border:2px solid var(--accent-text);border-radius:16px;padding:16px;background:var(--surface2);display:flex;flex-direction:column;gap:14px}
+.a-sethead{font-size:13px;letter-spacing:.08em;font-weight:700;color:var(--accent-text)}
+.a-target{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.a-tval{font-size:30px;font-weight:700;line-height:1.1}
+.a-tval.long{font-size:22px}
+.a-actual{display:flex;flex-direction:column;gap:12px;padding-top:14px;border-top:1px dashed var(--border)}
+.a-step{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:10px;align-items:center}
+.a-pm{height:64px;width:64px;border-radius:14px;border:1px solid var(--border);background:var(--surface);color:var(--text);display:grid;place-items:center;cursor:pointer}
+.a-val{display:flex;flex-direction:column;align-items:center;min-width:0}
+.a-num{width:100%;text-align:center;font-size:44px;font-weight:700;height:60px;background:transparent;border:0;border-bottom:2px solid var(--accent-text);color:var(--text);border-radius:0;padding:0;min-width:0}
+.a-unit{color:var(--muted);font-size:15px;font-weight:600;margin-top:2px;text-align:center}
+.a-help{color:var(--muted);font-size:13px;text-align:center}
+.btn.a-go{height:64px;font-size:17px;width:100%}
+.a-lnk{min-height:44px;align-self:center}
+.a-next{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--border);border-radius:12px}
+.a-nav{margin-top:14px}
+.btn.a-navb{height:56px;padding:0 10px}
+.a-nav .a-navb{flex:1;min-width:0}
+@media (max-width:360px){.a-num{font-size:38px}.a-tval{font-size:26px}.a-step{grid-template-columns:56px minmax(0,1fr) 56px}.a-pm{height:56px;width:56px}.tbtn{min-width:54px}}
+
+/* shorter phones (about 640 px tall): tighter spacing so the current set and its button stay on screen, even during a rest */
+@media (max-height:700px){
+  .tbtn{height:52px}.train .clock{font-size:28px}.a-progress{margin-top:0}
+  .a-rest{padding:10px;margin-top:6px}.a-rest .clock{font-size:30px!important}.a-rb{height:46px}
+  .a-ex{padding:12px;margin-top:8px}.a-ex h1{font-size:22px}
+  .a-current{padding:12px;gap:10px}.a-row{min-height:48px;padding:6px 12px}
+  .a-tval{font-size:26px}.a-pm{height:56px;width:56px}.a-step{grid-template-columns:56px minmax(0,1fr) 56px}.a-num{height:50px;font-size:38px}
+  .btn.a-go{height:58px}.a-help{display:none}.a-actual{gap:8px;padding-top:10px}
+  .resting .a-note,.resting .a-ex>.row .chip{display:none}.resting .a-ex{gap:8px}.resting .a-row.done{min-height:44px}
+}

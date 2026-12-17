@@ -46,3 +46,7 @@ Phase 6 additions:
 
 ## Routine PDF (day-by-day)
 - `npx tsx tests/pdf_routine.test.ts` builds sample PDFs (one block, two, three, four combined blocks, rest days, a block reused on several days, long notes) into /tmp/routine_pdf; then `python3 tests/pdf_check.py` (needs `pypdf`) reads the PDF back and checks every day's headings, sections and exercises in order, that no exercise is split across a page, and that no workout library section remains.
+
+## Training screens
+- `npx tsx tests/trainwords.test.ts`: wording of targets and "what did you actually..." questions per measurement type.
+- `tests/e2e_active/`: renders the REAL Active/Prepare/Done components with the real `globals.css` in Chromium (Playwright + esbuild, lucide icons stubbed) and clicks through reps, holds, other measurement types, quick mode, rest, pause, correction, navigation; measures touch targets, sideways scroll and text size at 390x844, 360x640 and 320x568. Run `node build.cjs && python3 test_active.py` (paths inside are from the author's sandbox).

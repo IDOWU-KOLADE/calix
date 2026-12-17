@@ -8,6 +8,9 @@ const label = (t: MType) => MTYPES.find(m => m.value === t)?.label ?? t;
 const unit = (t: MType) => MTYPES.find(m => m.value === t)?.unit ?? '';
 const val = (v: number, t: MType) => { const u = unit(t); return u ? `${v} ${u}` : `${v}`; };
 const restText = (r: number | null) => (r === null ? 'default rest' : `${r} s rest`);
+// Title with the person's saved name (profile display name, exactly as typed). No name saved: the generic title is used.
+const cleanName = (n?: string | null) => (n ?? '').trim();
+export const namedTitle = (name: string | null | undefined, category: string, generic: string) => (cleanName(name) ? `${cleanName(name)}'s ${category}` : generic);
 const stamp = () => new Date().toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' });
 const newDoc = (title: string) => new Pdf(title, `CALIX  |  ${title}  |  ${stamp()}`);
 
@@ -46,16 +49,17 @@ const planHeight = (d: Pdf, p: DayPlan) => 34 + d.hPara(p.title, { size: 12.5, b
   + (s.exercises.length ? s.exercises.reduce((n, e, i) => n + exHeight(d, i + 1, e), 0) : 18), 0) + 14);
 
 // scope 'all' = weekly overview + the full exercises of EVERY training day; otherwise one workout id.
-export function physiquePdf(routine: WeeklyRoutine | null, workouts: Workout[], scope: 'all' | string): Uint8Array {
+export function physiquePdf(routine: WeeklyRoutine | null, workouts: Workout[], scope: 'all' | string, name?: string | null): Uint8Array {
   const only = scope === 'all' ? null : workouts.find(w => w.id === scope) ?? null;
-  const d = newDoc(only ? `Workout: ${only.name}` : 'Physique routine');
+  const title = only ? namedTitle(name, 'Workout Routine', `Workout: ${only.name}`) : namedTitle(name, 'Physique Routine', 'Physique routine');
+  const d = newDoc(title);
   if (only) {
-    d.h1(upperName(only.name)); d.muted('Physique workout');
+    d.h1(cleanName(name) ? title : upperName(only.name)); d.muted(cleanName(name) ? `Workout: ${upperName(only.name)}` : 'Physique workout');
     const days = routine ? routine.map((x, i) => (x.kind === 'workout' && x.blocks?.includes(only.id) ? DAY_NAMES[i] : '')).filter(Boolean) : [];
     workoutBlock(d, only, days); return d.build();
   }
   const plan = buildDayPlan(routine, workouts);
-  d.h1('Physique routine'); d.muted('Your weekly training plan, with the exact exercises for every day');
+  d.h1(title); d.muted('Your weekly training plan, with the exact exercises for every day');
   d.h2('Week at a glance');
   plan.forEach(p => d.row(p.day, p.rest ? 'REST' : p.title));
   d.gap(6); d.muted('Each training day below lists its exercises in the order of your weekly structure. Blocks that appear on several days are listed in full on each of those days.');
@@ -79,10 +83,11 @@ export function physiquePdf(routine: WeeklyRoutine | null, workouts: Workout[], 
 }
 
 // kind 'progression' = skills with stages and drills; 'training' = skill sessions and the skill weekly schedule.
-export function skillPdf(data: SkillData, kind: 'progression' | 'training'): Uint8Array {
-  const d = newDoc(kind === 'progression' ? 'Skill progression' : 'Skill training');
+export function skillPdf(data: SkillData, kind: 'progression' | 'training', name?: string | null): Uint8Array {
+  const generic = kind === 'progression' ? 'Skill progression' : 'Skill training', title = namedTitle(name, 'Skills Routine', generic);
+  const d = newDoc(title);
   if (kind === 'progression') {
-    d.h1('Skill progression'); d.muted('Skills, stages and drills, as saved in CALIX');
+    d.h1(title); d.muted(cleanName(name) ? 'Skill progression: skills, stages and drills, as saved in CALIX' : 'Skills, stages and drills, as saved in CALIX');
     const skills = data.skills.filter(s => !s.archived);
     if (!skills.length) d.para('No skills yet.');
     for (const s of skills) {
@@ -97,7 +102,7 @@ export function skillPdf(data: SkillData, kind: 'progression' | 'training'): Uin
     }
     return d.build();
   }
-  d.h1('Skill training'); d.muted('Skill sessions and the skill weekly schedule, as saved in CALIX');
+  d.h1(title); d.muted(cleanName(name) ? 'Skill training: sessions and the skill weekly schedule, as saved in CALIX' : 'Skill sessions and the skill weekly schedule, as saved in CALIX');
   d.h2('Skill weekly schedule');
   DAY_NAMES.forEach((n, i) => d.row(n, data.templates.find(t => t.id === data.plan[i])?.name ?? 'No skill session'));
   for (const t of data.templates) {

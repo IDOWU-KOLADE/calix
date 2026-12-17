@@ -2,7 +2,8 @@
 import { useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronUp, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import ExerciseSheet from '@/components/ExerciseSheet';
-import { Exercise, summary } from '@/lib/workouts';
+import { Exercise } from '@/lib/workouts';
+import { targetLine } from './words';
 import { Mode, Prior, PriorItem, priorKeyOf } from '@/lib/session';
 import { unitOf } from '@/lib/workouts';
 
@@ -29,7 +30,7 @@ export default function Prepare({ title, when, initial, recent, defaults, prior,
       <div className="seg" style={{ gridTemplateColumns: '1fr 1fr' }} role="group" aria-label="Recording mode">
         <button aria-pressed={mode === 'detailed'} onClick={() => setMode('detailed')}>Detailed</button>
         <button aria-pressed={mode === 'quick'} onClick={() => setMode('quick')}>Quick</button></div>
-      <p className="muted" style={{ fontSize: 13 }}>{mode === 'detailed' ? 'Record what you actually did in every set.' : 'Tick off whole exercises. Quick mode doesn’t record reps or times, so it can’t create records or “last time” numbers.'}</p></div>
+      <p className="muted" style={{ fontSize: 13 }}>{mode === 'detailed' ? 'You will see your target for each set and enter what you actually did.' : 'Tick off whole exercises. Quick mode doesn’t record reps or times, so it can’t create records or “last time” numbers.'}</p></div>
     <div className="sec"><h2>Exercises</h2>
       {ex.length === 0 && <p className="muted" style={{ marginTop: 6 }}>No exercises. Add at least one to start.</p>}
       <div className="stack" style={{ marginTop: 8 }}>
@@ -38,7 +39,7 @@ export default function Prepare({ title, when, initial, recent, defaults, prior,
           <div className="card physique">
           <h2 style={{ wordBreak: 'break-word' }}>{i + 1}. {e.name}</h2>
           {(e as any).skill && <p className="muted" style={{ fontSize: 13 }}>{(e as any).skill.skillName}{(e as any).skill.stageName ? ` · ${(e as any).skill.stageName}` : ''}</p>}
-          <p className="muted" style={{ fontSize: 13 }}>{summary(e)} · rest {e.rest ?? defaults.set}s{e.rest === null ? ' (default)' : ''}</p>
+          <p className="muted" style={{ fontSize: 14 }}>Target: {targetLine(e.sets.map(target => ({ target })), e.type)} · rest {e.rest ?? defaults.set} s{e.rest === null ? ' (default)' : ''}</p>
           {priorText(e, prior) && <p className="muted" style={{ fontSize: 13 }}>{priorText(e, prior)}</p>}
           {e.notes && <p className="muted" style={{ fontSize: 13 }}>{e.notes}</p>}
           <div className="row" style={{ marginTop: 10, justifyContent: 'flex-end' }}>

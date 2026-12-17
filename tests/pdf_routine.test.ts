@@ -1,6 +1,6 @@
 // Routine PDF: day-by-day breakdown. Writes /tmp/routine_pdf/*.pdf and a JSON of what every day must contain; tests/pdf_check.py then reads the PDFs back.
 // Run: npx tsx tests/pdf_routine.test.ts && python3 tests/pdf_check.py
-import { buildDayPlan, physiquePdf } from '../lib/routinePdf';
+import { buildDayPlan, physiquePdf, skillPdf } from '../lib/routinePdf';
 import { resolveRoutine } from '../lib/blocks';
 import { mkdirSync, writeFileSync } from 'fs';
 let fail = 0; const ok = (c: boolean, m: string) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fail++; };
@@ -37,4 +37,15 @@ writeFileSync('/tmp/routine_pdf/all.pdf', physiquePdf(routine, ws, 'all'));
 writeFileSync('/tmp/routine_pdf/one.pdf', physiquePdf(routine, ws, 'la'));
 writeFileSync('/tmp/routine_pdf/empty.pdf', physiquePdf(null, [], 'all'));
 writeFileSync('/tmp/routine_pdf/expected.json', JSON.stringify(plan.map(p => ({ day: p.day.toUpperCase(), rest: p.rest, title: p.title, sections: p.sections.map(s => ({ name: s.name, exercises: s.exercises.map(e => e.name) })) }))));
+// ---- titles with the person's saved name ----
+const sk: any = { skills: [{ id: 's1', name: 'Handstand', notes: '', archived: false, currentStageId: null, stages: [{ id: 'g1', name: 'Wall plank', achievedOn: null, notes: '' }], drills: [{ id: 'd1', name: 'Wall hold', type: 'hold_time', sets: 3, target: 30, rest: null, notes: '' }] }], templates: [{ id: 't1', name: 'Skill A', drillIds: ['d1'] }], plan: ['t1', null, null, null, null, null, null] };
+for (const [tag, nm] of [['named', 'SKOLADE'], ['mixed', 'Ada Lovelace-Okafor'], ['none', null], ['blank', '   ']] as const) {
+  writeFileSync(`/tmp/routine_pdf/${tag}_phys.pdf`, physiquePdf(routine, ws, 'all', nm));
+  writeFileSync(`/tmp/routine_pdf/${tag}_one.pdf`, physiquePdf(routine, ws, 'la', nm));
+  writeFileSync(`/tmp/routine_pdf/${tag}_skprog.pdf`, skillPdf(sk, 'progression', nm));
+  writeFileSync(`/tmp/routine_pdf/${tag}_sktrain.pdf`, skillPdf(sk, 'training', nm));
+}
+import { namedTitle } from '../lib/routinePdf';
+ok(namedTitle('SKOLADE', 'Physique Routine', 'Physique routine') === "SKOLADE's Physique Routine" && namedTitle('Ada Lovelace-Okafor', 'Skills Routine', 'x') === "Ada Lovelace-Okafor's Skills Routine", 'title keeps the name exactly as typed (capitals, spaces, hyphen)');
+ok(namedTitle(null, 'Physique Routine', 'Physique routine') === 'Physique routine' && namedTitle('   ', 'Physique Routine', 'Physique routine') === 'Physique routine' && namedTitle(undefined, 'Physique Routine', 'Generic') === 'Generic', 'no name (empty, blank or missing): the existing generic title');
 console.log(fail ? `${fail} FAILED` : 'ALL PASSED'); process.exit(fail ? 1 : 0);

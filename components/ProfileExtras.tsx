@@ -55,7 +55,7 @@ export function InstallCard() {
 
 // ---- Your data: export + routine PDFs ----
 export function DataCard() {
-  const { email, routine, workouts } = useApp(); const { data: sk } = useSkills();
+  const { email, routine, workouts, displayName } = useApp(); const { data: sk } = useSkills();      // displayName = the name saved under "Your name" (used in PDF titles)
   const [busy, setBusy] = useState(false); const [prog, setProg] = useState(''); const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
   const [scope, setScope] = useState('physique:all'); const canShare = typeof navigator !== 'undefined' && !!(navigator as any).canShare;
   async function exp() {
@@ -68,8 +68,8 @@ export function DataCard() {
   }
   function build(): { name: string; bytes: Uint8Array } | null {
     const [kind, arg] = scope.split(':');
-    if (kind === 'physique') { const w = arg === 'all' ? null : workouts.find(x => x.id === arg); return { name: pdfFileName(w ? `calix-${w.name}` : 'calix-physique-routine') + '.pdf', bytes: physiquePdf(routine, workouts, arg === 'all' ? 'all' : arg) }; }
-    if (kind === 'skill') return { name: `calix-skill-${arg}.pdf`, bytes: skillPdf(sk, arg === 'sessions' ? 'training' : 'progression') };
+    if (kind === 'physique') { const w = arg === 'all' ? null : workouts.find(x => x.id === arg); return { name: pdfFileName(w ? `calix-${w.name}` : 'calix-physique-routine') + '.pdf', bytes: physiquePdf(routine, workouts, arg === 'all' ? 'all' : arg, displayName) }; }
+    if (kind === 'skill') return { name: `calix-skill-${arg}.pdf`, bytes: skillPdf(sk, arg === 'sessions' ? 'training' : 'progression', displayName) };
     return null;
   }
   async function pdf(mode: 'share' | 'download') {

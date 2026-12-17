@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { Check, Trophy } from 'lucide-react';
 import { PR, SessionPayload, fmtClock, summarize } from '@/lib/session';
-import { unitOf } from '@/lib/workouts';
+import { withUnit } from './words';
 import { alertUser } from '@/lib/alerts';
 
 const LABEL = { completed: 'Completed', partial: 'Partially completed', cancelled: 'Cancelled' } as const;
@@ -22,7 +22,7 @@ export default function Done({ p, prs, sync, error }: { p: SessionPayload; prs: 
       <div className="row"><span className="muted grow">Duration</span><b className="num">{fmtClock(p.active_seconds * 1000)}</b></div>
       {p.notes && <p className="muted" style={{ fontSize: 13 }}>{p.notes}</p>}</div>
     {prs.length > 0 && <div className="sec card stack"><h2><Trophy size={16} strokeWidth={1.5} style={{ verticalAlign: -2 }} /> New personal {prs.length === 1 ? 'record' : 'records'}</h2>
-      {prs.map(r => <p key={(r.skill ?? '') + r.name}><b>{r.skill ? `${r.skill} · ` : ''}{r.name}</b> · {r.value} {unitOf(r.type as any)} <span className="muted">(before: {r.previous})</span></p>)}</div>}
+      {prs.map(r => <p key={(r.skill ?? '') + r.name}><b>{r.skill ? `${r.skill} · ` : ''}{r.name}</b> · {withUnit(r.value, r.type as any)} <span className="muted">(before: {r.previous})</span></p>)}</div>}
     {sync === 'pending' && !error && <p className="muted sec" role="status">Saved on this device. It will upload when you’re back online, and any records are checked then.</p>}
     {sync === 'synced' && <p className="muted sec" role="status"><Check size={14} style={{ verticalAlign: -2 }} /> Saved to your account.</p>}
     {error && <p className="err sec" role="alert">{error} Your workout is kept on this device.</p>}

@@ -1,0 +1,4 @@
+import React from 'react';
+const mk = (name) => ({ size = 24, strokeWidth = 2, ...p }) => React.createElement('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth, 'data-icon': name, ...p }, React.createElement('circle', { cx: 12, cy: 12, r: 8 }));
+export const Check=mk('Check'),ChevronLeft=mk('ChevronLeft'),ChevronRight=mk('ChevronRight'),Flag=mk('Flag'),List=mk('List'),Minus=mk('Minus'),Pause=mk('Pause'),Pencil=mk('Pencil'),Play=mk('Play'),Plus=mk('Plus'),SkipForward=mk('SkipForward'),Volume2=mk('Volume2'),VolumeX=mk('VolumeX'),X=mk('X'),ArrowLeft=mk('ArrowLeft'),ChevronUp=mk('ChevronUp'),ChevronDown=mk('ChevronDown'),Trash2=mk('Trash2'),Square=mk('Square'),Download=mk('Download'),Share2=mk('Share2');
+export const Trophy=mk('Trophy');
